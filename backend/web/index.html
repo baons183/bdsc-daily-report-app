@@ -189,9 +189,12 @@
         <span id="thongke-admin-tools" hidden>
           <button class="btn" style="margin-top:0" onclick="runReportNow()">Chạy sinh báo cáo (ngày đã chọn)</button>
           <button class="btn" style="margin-top:0; margin-left:10px" onclick="sendTestEmail()">Sinh báo cáo + Gửi email test</button>
+          <button class="btn danger" style="margin-top:0; margin-left:10px" onclick="resendReportEmail()">Gửi lại email báo cáo (thật)</button>
+          <button class="btn" style="margin-top:0; margin-left:10px; background:#888" onclick="toggleEmailLog()">Lịch sử gửi email</button>
         </span>
       </div>
       <div id="runResult"></div>
+      <div id="email-log" hidden style="margin:8px 0 14px; overflow-x:auto"></div>
       <div id="thongke-content"></div>
     </section>
 

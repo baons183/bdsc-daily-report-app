@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"bdscdailyreport/internal/auth"
@@ -19,6 +21,13 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if cfg.LogFile != "" {
+		if f, err := os.OpenFile(cfg.LogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err != nil {
+			log.Printf("khong mo duoc LOG_FILE %s: %v", cfg.LogFile, err)
+		} else {
+			log.SetOutput(io.MultiWriter(os.Stderr, f))
+		}
+	}
 
 	// Chờ tối đa 5 phút, thử lại mỗi 5 giây — cần thiết vì app tự chạy bằng
 	// Scheduled Task lúc khởi động máy, SQL Server có thể chưa kịp sẵn sàng.
@@ -148,6 +157,53 @@ func main() {
 		w.Write([]byte("Da gui email: " + path))
 	}))))
 
+	// Re-send the REAL daily email (EMAIL_FLOW_URL, to everyone on the
+	// Flow's list) for the selected day — for when the 09:00 send failed.
+	// Regenerates the PDF first (same file name) so the email carries the
+	// current data, exactly like the scheduled run.
+	mux.Handle("POST /api/report/resend-email", authMw(http.HandlerFunc(auth.RequireRole("Admin", func(w http.ResponseWriter, r *http.Request) {
+		runAt, err := parseRunAt(r)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		path, emailHTML, err := report.RunDaily(conn, cfg.UploadsDir, cfg.ReportsDir, db.GetSetting(conn, "CBM_EXCEL_PATH", cfg.CBMExcelPath), db.GetSetting(conn, "RSM_PDF_FOLDER", cfg.RSMPdfFolder), cfg.ReportSharePointURLPrefix, runAt)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		if err := sendDailyEmail(conn, cfg, path, emailHTML, runAt, "resend"); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		w.Write([]byte("Da gui lai email bao cao: " + path))
+	}))))
+
+	mux.Handle("GET /api/report/email-log", authMw(http.HandlerFunc(auth.RequireRole("Admin", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := conn.QueryContext(r.Context(), `SELECT TOP 15 CONVERT(varchar(10), ReportDate, 23), Trigger_, Status, ISNULL(ErrorMessage,''), CONVERT(varchar(19), SentAt, 120) FROM dbo.ReportEmailLog ORDER BY Id DESC`)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		defer rows.Close()
+		type entry struct {
+			ReportDate string `json:"reportDate"`
+			Trigger    string `json:"trigger"`
+			Status     string `json:"status"`
+			Error      string `json:"error"`
+			SentAt     string `json:"sentAt"`
+		}
+		out := []entry{}
+		for rows.Next() {
+			var e entry
+			if rows.Scan(&e.ReportDate, &e.Trigger, &e.Status, &e.Error, &e.SentAt) == nil {
+				out = append(out, e)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(out)
+	}))))
+
 	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(cfg.UploadsDir))))
 	mux.Handle("GET /reports/", http.StripPrefix("/reports/", http.FileServer(http.Dir(cfg.ReportsDir))))
 	// Per-machine settings the static web UI needs (index.html loads this
@@ -227,15 +283,29 @@ func scheduleDailyReport(conn *sql.DB, cfg config.Config) {
 			continue
 		}
 		log.Printf("da sinh bao cao ngay: %s", path)
-
-		// Cung ngay hien thi tren PDF/ten file (hom qua, vi cua so du lieu la
-		// 8:01 hom qua -> 7:59 hom nay), khong phai ngay sinh bao cao.
-		if err := emailer.SendReportPDF(cfg.EmailFlowURL, emailHTML, runAt.AddDate(0, 0, -1)); err != nil {
-			log.Printf("loi gui email bao cao: %v", err)
-		} else if cfg.EmailFlowURL != "" {
-			log.Printf("da gui email bao cao ngay")
-		}
+		sendDailyEmail(conn, cfg, path, emailHTML, runAt, "schedule")
 	}
+}
+
+// sendDailyEmail emails the generated report through the real Flow
+// (EMAIL_FLOW_URL) and records the outcome in dbo.ReportEmailLog. The date
+// shown is the printed report date (runAt-1, same as the PDF's file name),
+// not the generation day.
+func sendDailyEmail(conn *sql.DB, cfg config.Config, path, emailHTML string, runAt time.Time, trigger string) error {
+	reportDate := runAt.AddDate(0, 0, -1)
+	if cfg.EmailFlowURL == "" {
+		log.Printf("khong gui email bao cao %s: chua cau hinh EMAIL_FLOW_URL", reportDate.Format("2006-01-02"))
+		report.LogEmail(conn, reportDate, path, trigger, "SKIPPED", "chua cau hinh EMAIL_FLOW_URL")
+		return errors.New("chua cau hinh EMAIL_FLOW_URL trong .env")
+	}
+	if err := emailer.SendReportPDF(cfg.EmailFlowURL, emailHTML, reportDate); err != nil {
+		log.Printf("loi gui email bao cao %s: %v", reportDate.Format("2006-01-02"), err)
+		report.LogEmail(conn, reportDate, path, trigger, "FAILED", err.Error())
+		return err
+	}
+	log.Printf("da gui email bao cao ngay %s (%s)", reportDate.Format("2006-01-02"), trigger)
+	report.LogEmail(conn, reportDate, path, trigger, "OK", "")
+	return nil
 }
 
 // scheduleKPICarryForward polls every minute for 5 minutes past the same
@@ -326,10 +396,23 @@ func scheduleApprovalDeadlines(conn *sql.DB, env *handlers.Env) {
 		rh, rm := db.ReportTime(conn, 8, 0)
 		current := window.CurrentReportDate(now, rh, rm)
 
-		for _, d := range []time.Time{current.AddDate(0, 0, -1), current} {
+		// A few days back, not just the last two: a deadline that falls on a
+		// weekend is pushed to the next run day (see deadlineOnRunDay), so on
+		// a Monday the report generated on Friday (current-3) is still due.
+		for back := 4; back >= 0; back-- {
+			d := current.AddDate(0, 0, -back)
 			reportDate := d.Format("2006-01-02")
+			// A report whose generation day (reportDate+1) wasn't a run day
+			// — a normal Saturday/Sunday — was never generated or emailed,
+			// so there is nothing to Kiểm tra/Phê duyệt: no auto-review, no
+			// Teams/email "cần Phê duyệt" reminder for it. An Admin weekend
+			// exception (ScheduleOverrides / SEND_ALL_DAYS) makes it a run
+			// day, so those reports still go through the normal deadlines.
+			if !isRunDay(conn, d.AddDate(0, 0, 1)) {
+				continue
+			}
 
-			if !handledReview[reportDate] && !now.Before(window.ApprovalDeadline(d, kh, km, rh, rm)) {
+			if !handledReview[reportDate] && !now.Before(deadlineOnRunDay(conn, window.ApprovalDeadline(d, kh, km, rh, rm))) {
 				handledReview[reportDate] = true
 				status, err := currentApprovalStatus(conn, reportDate)
 				if err != nil {
@@ -348,7 +431,7 @@ func scheduleApprovalDeadlines(conn *sql.DB, env *handlers.Env) {
 				}
 			}
 
-			if !handledApprove[reportDate] && !now.Before(window.ApprovalDeadline(d, ph, pm, rh, rm)) {
+			if !handledApprove[reportDate] && !now.Before(deadlineOnRunDay(conn, window.ApprovalDeadline(d, ph, pm, rh, rm))) {
 				handledApprove[reportDate] = true
 				status, err := currentApprovalStatus(conn, reportDate)
 				if err != nil {
@@ -365,8 +448,8 @@ func scheduleApprovalDeadlines(conn *sql.DB, env *handlers.Env) {
 			}
 		}
 
-		// Only the last couple of report dates are ever checked above.
-		oldest := current.AddDate(0, 0, -3).Format("2006-01-02")
+		// Only the last few report dates are ever checked above.
+		oldest := current.AddDate(0, 0, -6).Format("2006-01-02")
 		for k := range handledReview {
 			if k < oldest {
 				delete(handledReview, k)
@@ -378,6 +461,17 @@ func scheduleApprovalDeadlines(conn *sql.DB, env *handlers.Env) {
 			}
 		}
 	}
+}
+
+// deadlineOnRunDay moves an auto Kiểm tra/Phê duyệt deadline that lands on
+// a day with no report (a normal Saturday/Sunday) to the same time on the
+// next run day — so nothing is auto-reviewed and no "cần Phê duyệt"
+// reminder goes out over the weekend; Friday's report falls due Monday.
+func deadlineOnRunDay(conn *sql.DB, t time.Time) time.Time {
+	for i := 0; i < 7 && !isRunDay(conn, t); i++ {
+		t = t.AddDate(0, 0, 1)
+	}
+	return t
 }
 
 func currentApprovalStatus(conn *sql.DB, reportDate string) (string, error) {

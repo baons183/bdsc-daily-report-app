@@ -7,6 +7,9 @@ import (
 )
 
 type Config struct {
+	// LOG_FILE: also append every log line to this file (the Scheduled Task
+	// runs the exe with no console, so without it the log is simply lost).
+	LogFile      string
 	Port         string
 	DBServer     string
 	DBDatabase   string
@@ -113,5 +116,6 @@ func Load() Config {
 		ReportHour:                8,
 		ReportMinute:              0,
 		AssetDBName:               getEnv("ASSET_DB_NAME", "MNT_Report_Mirror"),
+		LogFile:                   getEnv("LOG_FILE", ""),
 	}
 }

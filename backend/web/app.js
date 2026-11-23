@@ -1374,6 +1374,47 @@ async function sendTestEmail() {
   }
 }
 
+// Gửi lại email báo cáo THẬT (EMAIL_FLOW_URL — tới toàn bộ danh sách nhận
+// của Flow) cho ngày đang chọn, khi lần gửi tự động 9:00 bị lỗi. Ô "Chọn
+// ngày" là ngày sinh báo cáo; ngày in trên báo cáo là ngày trước đó.
+async function resendReportEmail() {
+  const date = document.getElementById("thongke-date").value;
+  if (!date) { alert("Chọn ngày trước."); return; }
+  const d = new Date(date + "T00:00:00"); d.setDate(d.getDate() - 1);
+  const printed = d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  if (!confirm(`Gửi lại email báo cáo ngày ${printed} tới TẤT CẢ người nhận thật?
+
+Chỉ dùng khi email lúc 9:00 không gửi được.`)) return;
+  document.getElementById("runResult").textContent = "Đang sinh báo cáo và gửi lại email...";
+  try {
+    document.getElementById("runResult").textContent = await api("/api/report/resend-email" + reportTestDateQuery(), { method: "POST" });
+  } catch (e) {
+    document.getElementById("runResult").textContent = "Lỗi: " + e.message;
+  }
+  const box = document.getElementById("email-log");
+  if (!box.hidden) loadEmailLog();
+}
+async function toggleEmailLog() {
+  const box = document.getElementById("email-log");
+  box.hidden = !box.hidden;
+  if (!box.hidden) loadEmailLog();
+}
+async function loadEmailLog() {
+  const box = document.getElementById("email-log");
+  try {
+    const rows = (await api("/api/report/email-log")) || [];
+    const label = { schedule: "Tự động", resend: "Gửi lại" };
+    box.innerHTML = rows.length === 0
+      ? '<span style="color:#888">Chưa có lần gửi email nào được ghi lại.</span>'
+      : `<table><tr><th>Thời gian gửi</th><th>Báo cáo ngày</th><th>Cách gửi</th><th>Kết quả</th><th>Lỗi</th></tr>` +
+        rows.map(r => `<tr><td>${esc(r.sentAt)}</td><td>${fmtDMY(r.reportDate)}</td><td>${esc(label[r.trigger] || r.trigger)}</td>
+          <td style="color:${r.status === "OK" ? "#1e8449" : "#c0392b"}">${r.status === "OK" ? "Đã gửi" : esc(r.status)}</td><td>${esc(r.error)}</td></tr>`).join("") +
+        `</table>`;
+  } catch (e) {
+    box.textContent = "Lỗi: " + e.message;
+  }
+}
+
 async function delRow(kind, id) {
   if (!confirm("Xóa dòng này?")) return;
   try {

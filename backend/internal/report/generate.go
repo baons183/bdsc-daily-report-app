@@ -129,6 +129,14 @@ func RunDaily(db *sql.DB, uploadsDir, outDir, cbmExcelPath, rsmPdfFolder, shareP
 	return path, emailHTML, nil
 }
 
+// LogEmail records one attempt to email printed report date reportDate
+// (trigger: "schedule" for the 09:00 run, "resend" for the Admin button) —
+// status "OK", "FAILED", or "SKIPPED" (no EMAIL_FLOW_URL configured).
+func LogEmail(db *sql.DB, reportDate time.Time, path, trigger, status, errMsg string) {
+	db.Exec(`INSERT INTO dbo.ReportEmailLog (ReportDate, FilePath, Trigger_, Status, ErrorMessage) VALUES (?, ?, ?, ?, ?)`,
+		reportDate.Format("2006-01-02"), path, trigger, status, errMsg)
+}
+
 func logRun(db *sql.DB, runAt time.Time, path, status, errMsg string) {
 	db.Exec(`INSERT INTO dbo.ReportRuns (ReportDate, FilePath, Status, ErrorMessage) VALUES (?, ?, ?, ?)`,
 		runAt.Format("2006-01-02"), path, status, errMsg)

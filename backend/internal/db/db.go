@@ -314,6 +314,22 @@ ALTER TABLE dbo.CongViec ADD TrangThai NVARCHAR(20) NOT NULL DEFAULT 'in_progres
 IF COL_LENGTH('dbo.Reliability', 'TrangThai') IS NULL
 ALTER TABLE dbo.Reliability ADD TrangThai NVARCHAR(20) NOT NULL DEFAULT 'in_progress';
 
+-- One row per attempt to email the daily report through the Power Automate
+-- Flow (the 09:00 scheduled run, or an Admin's "Gửi lại email" click), so
+-- "why didn't the email arrive today?" is answerable from the DB instead of
+-- a console nobody sees. A separate table (not columns on ReportRuns) so the
+-- nightly backup to 192.168.99.37 never needs its schema changed.
+IF OBJECT_ID('dbo.ReportEmailLog', 'U') IS NULL
+CREATE TABLE dbo.ReportEmailLog (
+  Id INT IDENTITY(1,1) PRIMARY KEY,
+  ReportDate DATE NOT NULL,
+  FilePath NVARCHAR(500) NULL,
+  Trigger_ NVARCHAR(50) NOT NULL,
+  Status NVARCHAR(20) NOT NULL,
+  ErrorMessage NVARCHAR(MAX) NULL,
+  SentAt DATETIME NOT NULL DEFAULT GETDATE()
+);
+
 -- (No longer written: Sự cố stopped auto-importing from the RSM PDF — kept
 -- so older databases migrate the same way.) RsmKey remembered which RSM
 -- PDF entry (TagName|Issue, as first imported) an auto-imported Sự cố row
