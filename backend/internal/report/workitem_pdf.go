@@ -37,6 +37,10 @@ func WorkItemPDFName(c models.CongViec, reportDate time.Time) string {
 	return fmt.Sprintf("BaoCaoCongViec_%s_%s_%d.pdf", reportDate.Format("2006-01-02"), tb, c.Id)
 }
 
+// FoldVietnamese is foldVietnamese lower-cased, for accent-insensitive
+// sorting/searching of names.
+func FoldVietnamese(s string) string { return strings.ToLower(foldVietnamese(s)) }
+
 // foldVietnamese drops Vietnamese accents (đ -> d) for file names.
 func foldVietnamese(s string) string {
 	const from = "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ"

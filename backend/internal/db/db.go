@@ -335,6 +335,16 @@ ALTER TABLE dbo.CongViecAttachments ADD MoTa NVARCHAR(500) NULL;
 -- Last To / CC used for a Công việc's own report ("Gửi báo cáo"), per
 -- Thiết bị (ThietBiKey = lower-cased, trimmed) so the next day's row of the
 -- same work item is pre-filled too. Updated only after a successful send.
+-- Danh bạ email BSR (nạp từ sổ địa chỉ Outlook ở tab Quản trị) cho ô chọn
+-- người nhận khi gửi báo cáo riêng 1 công việc. Chỉ thêm/cập nhật, không xoá.
+IF OBJECT_ID('dbo.EmailDirectory', 'U') IS NULL
+CREATE TABLE dbo.EmailDirectory (
+  Email NVARCHAR(254) NOT NULL PRIMARY KEY,
+  Name NVARCHAR(200) NOT NULL,
+  UpdatedBy NVARCHAR(50) NULL,
+  UpdatedAt DATETIME NOT NULL DEFAULT GETDATE()
+);
+
 IF OBJECT_ID('dbo.CongViecReportRecipients', 'U') IS NULL
 CREATE TABLE dbo.CongViecReportRecipients (
   ThietBiKey NVARCHAR(300) NOT NULL PRIMARY KEY,

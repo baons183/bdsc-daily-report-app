@@ -264,7 +264,7 @@ function enterEditMode(form, id, values, submitLabel) {
 function exitEditMode(form) {
   delete form.dataset.editId;
   form.reset();
-  form.querySelector('button[type=submit]').textContent = "Thêm dòng";
+  form.querySelector('button[type=submit]').textContent = form.id === "form-congviec" ? "Thêm công việc vào báo cáo" : "Thêm dòng";
   const cancelBtn = form.querySelector(".cancel-edit-btn");
   if (cancelBtn) cancelBtn.hidden = true;
   const photos = form.querySelector("#congviec-edit-photos");
@@ -470,13 +470,14 @@ async function loadCongViecToday() {
 function renderCongViecToday() {
   const ranged = LIST_RANGED.congviec;
   const t = document.getElementById("table-congviec");
-  t.innerHTML = `<tr><th>TT</th>${ranged ? "<th>Ngày báo cáo</th>" : ""}<th>Thiết bị</th><th>Phòng</th><th>Nội dung</th><th>Kế hoạch</th><th>Tiến độ (%)</th>
-      <th>Công việc đã thực hiện</th><th>Công việc tiếp theo</th><th>Nguồn lực</th><th>Đề xuất</th><th>Vấn đề kỹ thuật / Lưu ý</th><th>Trạng thái</th><th>Ảnh</th><th></th></tr>` +
+  t.classList.add("cv-table");
+  t.innerHTML = `<tr><th class="c-tt">TT</th>${ranged ? `<th class="c-date">Ngày báo cáo</th>` : ""}<th class="c-tb">Thiết bị</th><th class="c-ph">Phòng</th><th class="c-main">Nội dung</th><th class="c-plan">Kế hoạch</th><th class="c-pct">Tiến độ (%)</th>
+      <th class="c-task">Công việc đã thực hiện</th><th class="c-task">Công việc tiếp theo</th><th class="c-res">Nguồn lực</th><th class="c-dx">Đề xuất</th><th class="c-ly">Vấn đề kỹ thuật / Lưu ý</th><th class="c-st">Trạng thái</th><th class="c-img">Ảnh</th><th class="c-act"></th></tr>` +
     filterListRows("congviec").map(r => `<tr>
-      <td>${r.tt}</td>${ranged ? `<td>${r.reportDate ? fmtDMY(r.reportDate) : ""}</td>` : ""}<td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td>${r.tienDo ?? 0}</td>
-      <td>${multiline(r.doneText ?? r.homNay)}</td><td>${multiline(r.nextText ?? r.ngayMai)}</td><td style="white-space:nowrap">${resourceHtml(r)}</td><td>${esc(r.deXuat)}</td><td>${esc(r.luuY)}</td><td>${listTrangThaiSelect("congviec", r)}</td>
+      <td>${r.tt}</td>${ranged ? `<td>${r.reportDate ? fmtDMY(r.reportDate) : ""}</td>` : ""}<td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td style="text-align:center">${r.tienDo ?? 0}</td>
+      <td>${taskHtml(r.doneText ?? r.homNay)}</td><td>${taskHtml(r.nextText ?? r.ngayMai)}</td><td>${resourceHtml(r)}</td><td>${esc(r.deXuat)}</td><td>${esc(r.luuY)}</td><td>${listTrangThaiSelect("congviec", r)}</td>
       <td>${(r.attachments||[]).map(a => `<img class="thumb" src="/uploads/${a.filePath}" title="${esc(a.moTa || "")}">`).join("")}</td>
-      <td style="white-space:nowrap">${actionButtons("CongViec", r)}${canEdit(r.createdBy) ? `<div style="margin-top:4px"><button class="btn" style="margin-top:0;background:#1e8449" onclick="openCongViecReport(${r.id})">Gửi báo cáo</button></div>` : ""}</td>
+      <td class="c-act">${actionButtons("CongViec", r)}${canEdit(r.createdBy) ? `<div style="margin-top:6px"><button class="btn cv-send-btn" title="Gửi email + PDF báo cáo ngày chỉ riêng công việc này (không phải báo cáo ngày chung)" onclick="openCongViecReport(${r.id})">Gửi báo cáo ngày riêng cho công việc này</button></div>` : ""}</td>
     </tr>`).join("");
 }
 
@@ -512,9 +513,120 @@ function queueCongViecPreview() {
   clearTimeout(CV_PREVIEW_TIMER);
   CV_PREVIEW_TIMER = setTimeout(() => loadCongViecPreview(cvReportFields()), 400);
 }
+// ---- Ô chọn người nhận (To/CC): thẻ + gợi ý từ danh bạ email ----
+// Danh bạ (/api/email-directory) tải 1 lần, tìm không dấu theo tên/email.
+let EMAIL_DIR = null, EMAIL_DIR_BY = {};
+const CHIPS = {}; // id ô input -> [email]
+function foldVN(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase();
+}
+async function loadEmailDirectory(force) {
+  if (EMAIL_DIR && !force) return;
+  try { EMAIL_DIR = (await api("/api/email-directory")) || []; } catch (e) { EMAIL_DIR = EMAIL_DIR || []; return; }
+  EMAIL_DIR_BY = {};
+  EMAIL_DIR.forEach(d => { d.key = foldVN(d.name + " " + d.email); EMAIL_DIR_BY[d.email.toLowerCase()] = d; });
+  Object.keys(CHIPS).forEach(chipRender); // thẻ đã có: hiện tên thay vì email
+}
+const CHIP_EMAIL_RE = /^[^@\s;,<>"]+@[^@\s;,<>"]+\.[^@\s;,<>"]+$/;
+function chipInit(id) {
+  if (CHIPS[id]) return;
+  CHIPS[id] = [];
+  const input = document.getElementById(id);
+  const box = input.parentElement, sug = box.nextElementSibling;
+  let items = [], on = -1;
+  const hide = () => { sug.hidden = true; items = []; on = -1; };
+  const show = () => {
+    const toks = foldVN(input.value).split(/[\s;,]+/).filter(Boolean);
+    if (!toks.length || !EMAIL_DIR) return hide();
+    const have = new Set(CHIPS[id].map(e => e.toLowerCase()));
+    items = EMAIL_DIR.filter(d => !have.has(d.email.toLowerCase()) && toks.every(t => d.key.includes(t))).slice(0, 10);
+    on = items.length ? 0 : -1;
+    if (!items.length) return hide();
+    sug.innerHTML = items.map((d, i) => `<div data-i="${i}" class="${i === on ? "on" : ""}">${esc(d.name)}<small>${esc(d.email)}</small></div>`).join("");
+    sug.hidden = false;
+  };
+  const mark = () => sug.querySelectorAll("div").forEach((el, i) => { el.classList.toggle("on", i === on); if (i === on) el.scrollIntoView({ block: "nearest" }); });
+  const pick = i => { chipAdd(id, items[i].email); input.value = ""; hide(); input.focus(); };
+  box.addEventListener("click", e => { if (e.target === box) input.focus(); });
+  sug.addEventListener("mousedown", e => {
+    const el = e.target.closest("div[data-i]");
+    if (el) { e.preventDefault(); pick(+el.dataset.i); }
+  });
+  input.addEventListener("input", () => {
+    // Dán / gõ nhiều địa chỉ có ; , → nhận ngay các địa chỉ đủ, giữ phần đang gõ dở.
+    if (/[;,]/.test(input.value)) {
+      const parts = input.value.split(/[;,]/);
+      const rest = parts.pop();
+      const left = parts.filter(p => !chipCommitText(id, p) && p.trim());
+      input.value = [...left, rest].join("; ").replace(/^;\s*/, "");
+    }
+    show();
+  });
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" && items.length) { e.preventDefault(); on = (on + 1) % items.length; mark(); }
+    else if (e.key === "ArrowUp" && items.length) { e.preventDefault(); on = (on - 1 + items.length) % items.length; mark(); }
+    else if (e.key === "Enter" || (e.key === "Tab" && on >= 0 && input.value.trim())) {
+      if (on >= 0) { e.preventDefault(); pick(on); }
+      else if (e.key === "Enter") { e.preventDefault(); if (chipCommitText(id, input.value)) { input.value = ""; hide(); } }
+    }
+    else if (e.key === "Escape") { if (!sug.hidden) { e.stopPropagation(); hide(); } }
+    else if (e.key === "Backspace" && !input.value && CHIPS[id].length) { CHIPS[id].pop(); chipRender(id); }
+  });
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (chipCommitText(id, input.value)) input.value = "";
+    hide();
+  }, 150));
+}
+// Nhận 1 đoạn chữ thành thẻ nếu có địa chỉ email hợp lệ ("Tên <email>" cũng được).
+function chipCommitText(id, text) {
+  const found = String(text || "").match(/[^\s<>;,"]+@[^\s<>;,"]+/g) || [];
+  const ok = found.filter(a => CHIP_EMAIL_RE.test(a));
+  ok.forEach(a => chipAdd(id, a));
+  return ok.length > 0 && ok.length === found.length;
+}
+function chipAdd(id, email) {
+  email = email.trim();
+  if (!CHIP_EMAIL_RE.test(email)) return;
+  if (CHIPS[id].some(e => e.toLowerCase() === email.toLowerCase())) return;
+  CHIPS[id].push(email);
+  chipRender(id);
+}
+function chipRemove(id, i) { CHIPS[id].splice(i, 1); chipRender(id); document.getElementById(id).focus(); }
+function chipRender(id) {
+  const input = document.getElementById(id);
+  const box = input.parentElement;
+  box.querySelectorAll(".chip").forEach(el => el.remove());
+  CHIPS[id].forEach((email, i) => {
+    const d = EMAIL_DIR_BY[email.toLowerCase()];
+    const el = document.createElement("span");
+    el.className = "chip" + (d ? "" : " ext");
+    el.title = email;
+    el.innerHTML = `${esc(d ? d.name : email)}<button type="button" title="Bỏ người này" onclick="chipRemove('${id}', ${i})">×</button>`;
+    box.insertBefore(el, input);
+  });
+}
+function chipSet(id, list) {
+  chipInit(id);
+  CHIPS[id] = [];
+  document.getElementById(id).value = "";
+  chipCommitText(id, list);
+  chipRender(id);
+}
+// Danh sách gửi đi ("a; b"), kể cả địa chỉ đang gõ dở; null nếu còn chữ không phải email.
+function chipValue(id) {
+  const input = document.getElementById(id);
+  if (input.value.trim()) {
+    if (!chipCommitText(id, input.value)) return null;
+    input.value = "";
+  }
+  return CHIPS[id].join("; ");
+}
+
 async function openCongViecReport(id) {
   CV_REPORT_ID = id;
-  ["cvReportTo", "cvReportCc", "cvReportTitle", "cvReportDept", "cvReportSigner"].forEach(k => document.getElementById(k).value = "");
+  ["cvReportTitle", "cvReportDept", "cvReportSigner"].forEach(k => document.getElementById(k).value = "");
+  chipSet("cvReportTo", ""); chipSet("cvReportCc", "");
+  loadEmailDirectory();
   document.getElementById("cvReportErr").textContent = "";
   document.getElementById("cvReportSubject").textContent = "Đang tải nội dung...";
   document.getElementById("cvReportPreview").srcdoc = "";
@@ -526,8 +638,8 @@ async function openCongViecReport(id) {
     document.getElementById("cvReportDept").value = p.department || "";
     document.getElementById("cvReportSigner").value = p.signer || "";
     // To/CC lần gửi trước của cùng Thiết bị - sửa được trước khi gửi.
-    document.getElementById("cvReportTo").value = p.to || "";
-    document.getElementById("cvReportCc").value = p.cc || "";
+    chipSet("cvReportTo", p.to || "");
+    chipSet("cvReportCc", p.cc || "");
   }
   document.getElementById("cvReportTo").focus();
 }
@@ -559,9 +671,9 @@ function closeCongViecReport() {
   CV_REPORT_ID = null;
 }
 async function sendCongViecReport() {
-  const to = document.getElementById("cvReportTo").value.trim();
-  const cc = document.getElementById("cvReportCc").value.trim();
   const err = document.getElementById("cvReportErr");
+  const to = chipValue("cvReportTo"), cc = chipValue("cvReportCc");
+  if (to === null || cc === null) { err.textContent = "Có chữ chưa phải địa chỉ email trong ô To/CC — chọn từ gợi ý hoặc gõ đủ email."; return; }
   if (!to) { err.textContent = "Chưa nhập người nhận (To)."; return; }
   const fields = cvReportFields();
   if (!fields.title.trim()) { err.textContent = "Chưa nhập tiêu đề."; return; }
@@ -588,14 +700,15 @@ async function loadCongViecYesterday() {
   const rows = (await api("/api/congviec/yesterday")) || [];
   CONGVIEC_YESTERDAY_CACHE = Object.fromEntries(rows.map(r => [r.id, r]));
   const t = document.getElementById("table-congviec-yesterday");
-  t.innerHTML = `<tr><th>Thiết bị</th><th>Phòng</th><th>Nội dung</th><th>Kế hoạch</th><th>Tiến độ (%)</th>
-      <th>Công việc đã thực hiện</th><th>Công việc tiếp theo</th><th></th></tr>` +
+  t.classList.add("cv-table");
+  t.innerHTML = `<tr><th class="c-tb">Thiết bị</th><th class="c-ph">Phòng</th><th class="y-main">Nội dung</th><th class="c-plan">Kế hoạch</th><th class="c-pct">Tiến độ (%)</th>
+      <th class="y-task">Công việc đã thực hiện</th><th class="y-task">Công việc tiếp theo</th><th class="y-act"></th></tr>` +
     (rows.length === 0
       ? '<tr><td colspan="8" style="text-align:center;color:#888">Không có dữ liệu hôm qua</td></tr>'
       : rows.map(r => `<tr>
-          <td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td>${r.tienDo ?? 0}</td>
-          <td>${multiline(r.doneText ?? r.homNay)}</td><td>${multiline(r.nextText ?? r.ngayMai)}</td>
-          <td><button class="btn" style="margin-top:0" onclick="reuseCongViecYesterday(${r.id})">Dùng cho báo cáo hôm nay</button></td>
+          <td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td style="text-align:center">${r.tienDo ?? 0}</td>
+          <td>${taskHtml(r.doneText ?? r.homNay)}</td><td>${taskHtml(r.nextText ?? r.ngayMai)}</td>
+          <td><button class="btn" style="margin-top:0;white-space:nowrap" onclick="reuseCongViecYesterday(${r.id})">Dùng cho báo cáo hôm nay</button></td>
         </tr>`).join(""));
 }
 function reuseCongViecYesterday(id) {
@@ -704,7 +817,21 @@ function resourceLines(c) {
     ...(c.equipment || []).map(e => `${e.tenThietBi} ×${e.soLuong}: ${fmtNum(e.soLuong * e.soGio)} giờ máy`),
   ];
 }
-function resourceHtml(c) { return resourceLines(c).map(esc).join("<br>"); }
+// Tên đơn vị / thiết bị nặng (phần trước dấu ":") in đậm.
+function resourceHtml(c) {
+  return resourceLines(c).map(l => {
+    const i = l.indexOf(":");
+    return i > 0 ? `<b>${esc(l.slice(0, i + 1))}</b>${esc(l.slice(i + 1))}` : esc(l);
+  }).join("<br>");
+}
+// "Công việc đã thực hiện / tiếp theo": dòng tên nhóm thiết bị (không bắt
+// đầu bằng số thứ tự, kết thúc bằng ":") in đậm; **...** cũng in đậm.
+function taskHtml(s) {
+  return String(s ?? "").split("\n").map(l => {
+    const h = esc(l).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    return /^\s*[^\d\s].*:\s*$/.test(l) ? `<b>${h}</b>` : h;
+  }).join("<br>");
+}
 function resourceTotalText(rows) {
   let people = 0, manHours = 0, machineHours = 0, any = false;
   rows.forEach(c => {
@@ -1184,8 +1311,8 @@ function renderWeeklyReport(d) {
   ]);
   const congviecRows = filterByTrangThai(d.congviec || []).map(c => [
   esc(c.tt), esc(c.thietBi), esc(c.dm), esc(c.noiDung), esc(c.keHoach), esc(c.tienDo ?? 0),
-  esc(c.doneText ?? c.homNay).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>"),
-  multiline(c.nextText ?? c.ngayMai), resourceHtml(c), esc(trangThaiLabel(c.trangThai)),
+  taskHtml(c.doneText ?? c.homNay),
+  taskHtml(c.nextText ?? c.ngayMai), resourceHtml(c), esc(trangThaiLabel(c.trangThai)),
 ]);
   const dexuatRows = (d.deXuat || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const luuyRows = (d.luuY || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
@@ -1364,7 +1491,7 @@ function renderReportView(d) {
     esc(r.tt), esc(r.thietBi), esc(r.vanDe), esc(r.phuongAn), esc(r.donVi),
     r.thoiHan ? `<span style="white-space:nowrap">${esc(r.thoiHan.substring(0, 10))}</span>` : "",
   ]);
-  const congviecRows = (d.congViec || []).map(c => [...[c.tt, c.thietBi, c.dm, c.noiDung, c.keHoach, c.tienDo ?? 0].map(esc), multiline(c.doneText ?? c.homNay), multiline(c.nextText ?? c.ngayMai), resourceHtml(c)]);
+  const congviecRows = (d.congViec || []).map(c => [...[c.tt, c.thietBi, c.dm, c.noiDung, c.keHoach, c.tienDo ?? 0].map(esc), taskHtml(c.doneText ?? c.homNay), taskHtml(c.nextText ?? c.ngayMai), resourceHtml(c)]);
   const congviecTotal = resourceTotalText(d.congViec || []);
   const dexuatRows = (d.deXuat || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const luuyRows = (d.luuY || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
@@ -1522,7 +1649,35 @@ document.getElementById("form-user").addEventListener("submit", async e => {
 });
 
 async function loadAdminPanel() {
-  await Promise.all([loadUsersList(), loadReportSchedule(), loadCBMExcelPath(), loadRSMPdfFolder(), loadSendAllDays(), loadScheduleOverrides(), loadKPIBaseline(), loadApprovalSchedule()]);
+  await Promise.all([loadUsersList(), loadReportSchedule(), loadCBMExcelPath(), loadRSMPdfFolder(), loadSendAllDays(), loadScheduleOverrides(), loadKPIBaseline(), loadApprovalSchedule(), loadEmailDirectoryCount()]);
+}
+async function loadEmailDirectoryCount() {
+  await loadEmailDirectory(true);
+  document.getElementById("emailDirCount").textContent = `(${EMAIL_DIR.length} địa chỉ)`;
+}
+async function importEmailDirectory() {
+  const file = document.getElementById("emailDirFile").files[0];
+  const text = document.getElementById("emailDirText").value.trim();
+  const out = document.getElementById("emailDirResult");
+  if (!file && !text) { out.style.color = "#c0392b"; out.textContent = "Chọn file Excel hoặc dán danh sách trước."; return; }
+  const fd = new FormData();
+  if (file) fd.append("file", file);
+  if (text) fd.append("text", text);
+  const btn = document.getElementById("emailDirBtn");
+  btn.disabled = true; btn.textContent = "Đang cập nhật...";
+  try {
+    const r = await api("/api/email-directory/import", { method: "POST", body: fd });
+    out.style.color = "#1e8449";
+    out.textContent = `Đã thêm ${r.added}, cập nhật tên ${r.updated}, không đổi ${r.unchanged}. Danh bạ hiện có ${r.total} địa chỉ.` +
+      (r.skipped && r.skipped.length ? ` Bỏ qua (không đọc được): ${r.skipped.join(" | ")}` : "");
+    document.getElementById("emailDirFile").value = "";
+    document.getElementById("emailDirText").value = "";
+    await loadEmailDirectoryCount();
+  } catch (e) {
+    out.style.color = "#c0392b"; out.textContent = "Không cập nhật được: " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Cập nhật danh bạ";
+  }
 }
 
 // ---- Danh sách user / sửa thông tin (kể cả role) ----

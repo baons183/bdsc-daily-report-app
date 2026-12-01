@@ -28,6 +28,9 @@ const (
 type builder struct {
 	pdf        *fpdf.Fpdf
 	uploadsDir string
+	// cellBold, when set, makes table() bold part of each line of the given
+	// columns (see boldlines.go); reset by the caller after the table.
+	cellBold map[int]func(string) int
 }
 
 func newBuilder() *builder {
@@ -285,7 +288,15 @@ func (b *builder) table(headers []string, widths []float64, rows [][]string, emp
 	for _, row := range rows {
 		maxLines := 1
 		cellLines := make([][]string, len(row))
+		styled := make([][]styledLine, len(row))
 		for i, cell := range row {
+			if f := b.cellBold[i]; f != nil {
+				styled[i] = wrapStyled(pdf, cell, widths[i]-2-2*pdf.GetCellMargin(), f, 9)
+				if len(styled[i]) > maxLines {
+					maxLines = len(styled[i])
+				}
+				continue
+			}
 			raw := wrapText(pdf, cell, widths[i]-2-2*pdf.GetCellMargin())
 			var lines []string
 			for _, l := range raw {
@@ -308,8 +319,12 @@ func (b *builder) table(headers []string, widths []float64, rows [][]string, emp
 		x, y := pdf.GetX(), pdf.GetY()
 		for i := range row {
 			pdf.Rect(x, y, widths[i], rowH, "D")
-			pdf.SetXY(x+1, y+0.75)
-			pdf.MultiCell(widths[i]-2, 4.2, strings.Join(cellLines[i], "\n"), "", "L", false)
+			if styled[i] != nil {
+				drawStyledLines(pdf, x+1, y+0.75, widths[i]-2, 4.2, styled[i], 9)
+			} else {
+				pdf.SetXY(x+1, y+0.75)
+				pdf.MultiCell(widths[i]-2, 4.2, strings.Join(cellLines[i], "\n"), "", "L", false)
+			}
 			x += widths[i]
 		}
 		pdf.SetXY(marginLeft, y+rowH)
@@ -632,7 +647,9 @@ func (b *builder) sectionCongViec(rows []models.CongViec) {
 	for _, c := range rows {
 		data = append(data, []string{strconv.Itoa(c.TT), c.ThietBi, c.DM, c.NoiDung, c.KeHoach, fmtFloatOrZero(c.TienDo), c.DoneText, c.NextText, ResourceText(c)})
 	}
+	b.cellBold = map[int]func(string) int{6: taskBoldWords, 7: taskBoldWords, 8: resourceBoldWords}
 	b.table(headers, widths, data, "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.")
+	b.cellBold = nil
 	if total := ResourceTotalsText(rows); total != "" {
 		pdf := b.pdf
 		pdf.SetY(pdf.GetY() - 2) // table() leaves a 2mm gap — sit right under it

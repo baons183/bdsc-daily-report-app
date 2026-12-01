@@ -17,16 +17,52 @@
   .modal-err { color: #c0392b; font-size: 13px; min-height: 16px; }
   .modal-box.wide { width: min(900px, 94vw); max-height: 92vh; display: flex; flex-direction: column; }
   .modal-box label.mfield { display: block; font-size: 13px; color: #444; margin-top: 4px; }
+  /* Ô chọn người nhận (To/CC): thẻ + gợi ý từ danh bạ email */
+  .chip-wrap { position: relative; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border: 1px solid #ccc; border-radius: 4px; padding: 3px 4px; margin: 6px 0; background: #fff; cursor: text; }
+  .chips .chip { display: inline-flex; align-items: center; gap: 2px; background: #e3eefa; border: 1px solid #b6cfe9; border-radius: 12px; padding: 1px 2px 1px 9px; font-size: 12px; color: #123; }
+  .chips .chip.ext { background: #f3f3f3; border-color: #ccc; }
+  .chips .chip button { border: none; background: none; cursor: pointer; color: #666; font-size: 15px; line-height: 1; padding: 0 4px; }
+  .chips .chip button:hover { color: #c0392b; }
+  .modal-box .chips input { flex: 1; min-width: 200px; width: auto; border: none; margin: 0; padding: 5px 4px; outline: none; }
+  .chip-suggest { position: absolute; left: 0; right: 0; top: calc(100% - 6px); z-index: 5; background: #fff; border: 1px solid #ccc; border-radius: 4px; box-shadow: 0 4px 12px rgba(0,0,0,.15); max-height: 260px; overflow: auto; }
+  .chip-suggest[hidden] { display: none; }
+  .chip-suggest div { padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  .chip-suggest div.on, .chip-suggest div:hover { background: #e8f0fb; }
+  .chip-suggest small { color: #777; margin-left: 6px; }
   .modal-box iframe { flex: 1; min-height: 300px; width: 100%; border: 1px solid #ccc; border-radius: 4px; margin-top: 8px; background: #fff; }
   nav { display: flex; gap: 4px; background: #fff; padding: 0 20px; border-bottom: 1px solid #ddd; }
   nav button { border: none; background: none; padding: 12px 16px; cursor: pointer; font-size: 14px; border-bottom: 3px solid transparent; }
   nav button.active { border-bottom-color: #0b4f8a; font-weight: 600; color: #0b4f8a; }
-  main { padding: 20px; max-width: 1100px; margin: 0 auto; }
+  main { padding: 16px 20px; max-width: 2200px; margin: 0 auto; }
   .panel { display: none; background: #fff; border-radius: 6px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
   .panel.active { display: block; }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
   th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; vertical-align: top; white-space: pre-line; }
   th { background: #f0f2f5; }
+  /* Bảng Công việc trọng tâm: Nội dung + 2 cột công việc rộng nhất, các cột phụ hẹp.
+     Trang dùng gần hết chiều ngang màn hình (tối đa 2200px). */
+  .cv-table .c-tt { width: 1.8%; }
+  .cv-table .c-date { width: 6%; }
+  .cv-table .c-tb { width: 5%; }
+  .cv-table .c-ph { width: 3%; }
+  .cv-table .c-main { width: 6.7%; }
+  .cv-table .c-plan { width: 4.7%; }
+  .cv-table .c-pct { width: 3.5%; }
+  .cv-table .c-task { width: 15.5%; }
+  .cv-table .c-res { width: 8.5%; }
+  .cv-table .c-dx { width: 4.5%; }
+  .cv-table .c-ly { width: 5%; }
+  .cv-table .c-st { width: 6.5%; }
+  .cv-table .c-img { width: 14.5%; }
+  .cv-table .thumb { width: 112px; height: 84px; }
+  .cv-table .c-act { width: 5.3%; }
+  .cv-table .y-main { width: 18%; }
+  .cv-table .y-task { width: 25%; }
+  .cv-table .y-act { width: 12%; }
+  .cv-table td.c-act { white-space: nowrap; }
+  .cv-table td select { width: 100%; font-size: 12px; }
+  .btn.cv-send-btn { margin-top: 0; background: #1e8449; white-space: normal; width: 100%; padding: 5px 6px; font-size: 12px; line-height: 1.25; }
   form.entry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 10px; margin-bottom: 4px; }
   form.entry[hidden] { display: none; }
   form.entry label { display: flex; flex-direction: column; font-size: 11px; color: #666; }
@@ -173,7 +209,7 @@
 
     <section id="panel-congviec" class="panel">
       <h3 style="margin-top:0">Công việc hôm qua</h3>
-      <p style="margin-top:-6px; color:#666; font-size:13px">Bấm "Dùng cho báo cáo hôm nay" để điền sẵn vào form bên dưới, sửa lại rồi bấm Thêm dòng như bình thường.</p>
+      <p style="margin-top:-6px; color:#666; font-size:13px">Bấm "Dùng cho báo cáo hôm nay" để điền sẵn vào form bên dưới, sửa lại rồi bấm "Thêm công việc vào báo cáo" như bình thường.</p>
       <div style="overflow-x:auto"><table id="table-congviec-yesterday"></table></div>
 
       <form class="entry" id="form-congviec">
@@ -186,13 +222,13 @@
           <div class="res-title">Công việc đã thực hiện</div>
           <div id="cv-done" class="task-groups"></div>
           <button type="button" class="btn res-add" onclick="addTaskGroup('done')">+ Thêm nhóm thiết bị</button>
-          <label class="task-note">Ghi chú thêm<textarea name="homNay" rows="2"></textarea></label>
+          <label class="task-note"><b>Công việc chung</b> <span style="color:#888">(không chia nhóm thiết bị — ghi thẳng vào đây thì báo cáo hiện y như cũ)</span><textarea name="homNay" rows="2"></textarea></label>
         </div>
         <div class="full res-box">
           <div class="res-title">Công việc tiếp theo</div>
           <div id="cv-next" class="task-groups"></div>
           <button type="button" class="btn res-add" onclick="addTaskGroup('next')">+ Thêm nhóm thiết bị</button>
-          <label class="task-note">Ghi chú thêm<textarea name="ngayMai" rows="2"></textarea></label>
+          <label class="task-note"><b>Công việc chung</b> <span style="color:#888">(không chia nhóm thiết bị — ghi thẳng vào đây thì báo cáo hiện y như cũ)</span><textarea name="ngayMai" rows="2"></textarea></label>
         </div>
         <div class="half newrow res-box">
           <div class="res-title">Manpower</div>
@@ -218,7 +254,7 @@
         <label class="full">Hình ảnh<input name="photos" type="file" multiple accept="image/*" onchange="renderNewPhotoCaptions(this)"></label>
         <div class="full" id="cv-new-photos" hidden></div>
         <div class="full" id="congviec-edit-photos" hidden></div>
-        <div class="full"><button class="btn" type="submit">Thêm dòng</button></div>
+        <div class="full"><button class="btn" type="submit" style="background:#1e8449">Thêm công việc vào báo cáo</button></div>
       </form>
       <div id="filter-congviec" style="margin:14px 0 8px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;"></div>
       <div style="overflow-x:auto"><table id="table-congviec"></table></div>
@@ -387,6 +423,15 @@
         <button class="btn" style="margin-top:0" onclick="saveApprovalSchedule()">Lưu</button>
       </div>
 
+      <h3>Danh bạ email <span id="emailDirCount" style="font-weight:normal; color:#666; font-size:14px"></span></h3>
+      <p>Dùng để chọn nhanh người nhận (To/CC) khi gửi báo cáo ngày riêng cho 1 công việc. Tải lên file Excel danh sách user BSR, hoặc dán danh sách copy từ Outlook (dạng <i>Tên &lt;email&gt;; Tên &lt;email&gt;</i>). Chỉ thêm người mới / cập nhật tên, không xoá ai. Người có trong danh bạ nhân sự BDSC thì hiện tên có dấu.</p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start; margin-bottom:6px;">
+        <input type="file" id="emailDirFile" accept=".xlsx">
+        <textarea id="emailDirText" rows="2" style="flex:1 1 360px" placeholder="Hoặc dán: Nguyen Van A <anv@bsr.com.vn>; Tran Thi B <btt@bsr.com.vn>"></textarea>
+        <button class="btn" style="margin-top:0" id="emailDirBtn" onclick="importEmailDirectory()">Cập nhật danh bạ</button>
+      </div>
+      <div id="emailDirResult" style="font-size:13px; color:#1e8449; margin-bottom:10px;"></div>
+
       <h3>Số lũy kế tháng ban đầu (KPI)</h3>
       <p>App mới bắt đầu tính lũy kế tháng từ ngày triển khai — nếu tháng này đã có phát sinh từ trước đó, nhập số đã có sẵn vào đây để cộng dồn cho đúng. Chỉ áp dụng cho tháng hiện tại; sang tháng sau tự động về 0.</p>
       <table id="table-kpi-baseline"></table>
@@ -399,15 +444,17 @@
   <!-- Gửi báo cáo ngày riêng cho 1 dòng Công việc trọng tâm -->
   <div id="cvReportModal" class="modal-overlay" hidden>
     <div class="modal-box wide">
-      <h3 style="margin-bottom:4px">Gửi báo cáo công việc</h3>
+      <h3 style="margin-bottom:4px">Gửi báo cáo ngày riêng cho công việc này</h3>
       <div id="cvReportSubject" style="font-size:13px;color:#555"></div>
       <div style="display:flex; gap:10px; flex-wrap:wrap">
         <label class="mfield" style="flex:2 1 260px">Tiêu đề (Báo cáo ngày ... - ngày báo cáo)<input id="cvReportTitle" oninput="queueCongViecPreview()"></label>
         <label class="mfield" style="flex:1 1 140px">Phòng<input id="cvReportDept" oninput="queueCongViecPreview()"></label>
         <label class="mfield" style="flex:2 1 220px">Người ký<input id="cvReportSigner" oninput="queueCongViecPreview()"></label>
       </div>
-      <label class="mfield">Gửi tới (To) — nhiều địa chỉ cách nhau dấu ; hoặc ,<input id="cvReportTo" placeholder="vd: nguyenvana@bsr.com.vn; tranthib@bsr.com.vn"></label>
-      <label class="mfield">CC (không bắt buộc)<input id="cvReportCc"></label>
+      <label class="mfield" for="cvReportTo">Gửi tới (To) — gõ tên hoặc email để chọn từ danh bạ; email ngoài danh bạ thì gõ đủ rồi Enter</label>
+      <div class="chip-wrap"><div class="chips"><input id="cvReportTo" autocomplete="off" placeholder="Gõ tên hoặc email..."></div><div class="chip-suggest" hidden></div></div>
+      <label class="mfield" for="cvReportCc">CC (không bắt buộc)</label>
+      <div class="chip-wrap"><div class="chips"><input id="cvReportCc" autocomplete="off" placeholder="Gõ tên hoặc email..."></div><div class="chip-suggest" hidden></div></div>
       <iframe id="cvReportPreview" title="Xem trước email" sandbox></iframe>
       <div class="modal-err" id="cvReportErr"></div>
       <div class="modal-actions">

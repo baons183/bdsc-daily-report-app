@@ -247,6 +247,16 @@ func GetKPIBaseline(ctx context.Context, db *sql.DB, chiTieu, yearMonth string) 
 	return v, err
 }
 
+// KPIMonthStart is where "Lũy kế tháng" starts for the report window that
+// begins at start: the window starting on the 1st of start's month (same
+// time of day — every window starts at the report time + 1 min). The month
+// follows the window's START, not its end: the report run at 09:00 on the
+// 1st covers the LAST day of the previous month (e.g. run 01/12 = báo cáo
+// ngày 30/11) and must show November's total, not reset to December's.
+func KPIMonthStart(start time.Time) time.Time {
+	return time.Date(start.Year(), start.Month(), 1, start.Hour(), start.Minute(), start.Second(), start.Nanosecond(), start.Location())
+}
+
 // ApplyKPIAutoCounts overrides ThucHien and LuyKeThang for every row with a
 // live figure instead of whatever was last saved, then (re)computes
 // DanhGia via KPIDanhGia:
@@ -259,8 +269,8 @@ func GetKPIBaseline(ctx context.Context, db *sql.DB, chiTieu, yearMonth string) 
 //   - Either way, LuyKeThang also adds GetKPIBaseline's one-time offset for
 //     the current month, so going live mid-month doesn't understate it.
 func ApplyKPIAutoCounts(ctx context.Context, db *sql.DB, rows []models.KPIEntry, start, end time.Time) error {
-	monthStart := time.Date(end.Year(), end.Month(), 1, 0, 0, 0, 0, end.Location())
-	yearMonth := end.Format("2006-01")
+	monthStart := KPIMonthStart(start)
+	yearMonth := start.Format("2006-01")
 	for i := range rows {
 		chiTieu := rows[i].ChiTieu
 		var lk float64
@@ -276,7 +286,9 @@ func ApplyKPIAutoCounts(ctx context.Context, db *sql.DB, rows []models.KPIEntry,
 			}
 		} else {
 			var err error
-			lk, err = SumKPIThucHienMonth(ctx, db, chiTieu, monthStart, end)
+			// KPIEntries.NgayBaoCao is the window's END date, so the
+			// month's windows are the rows dated monthStart+1 .. end.
+			lk, err = SumKPIThucHienMonth(ctx, db, chiTieu, monthStart.AddDate(0, 0, 1), end)
 			if err != nil {
 				return err
 			}

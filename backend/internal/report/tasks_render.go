@@ -12,7 +12,7 @@ import (
 // Sub-task tables of a single work item's own report (PDF + email), laid out
 // like the shift report template: a bold full-width row per equipment group,
 // then numbered sub-tasks with hours (and % complete for work already done),
-// followed by the free note ("Ghi chú thêm") if any.
+// followed by the free note ("Công việc chung") if any.
 
 func taskHeaders(withPercent bool) ([]string, []float64) {
 	if withPercent {
@@ -106,7 +106,7 @@ func (b *builder) pdfTaskSection(groups []models.TaskGroup, note string, withPer
 	}
 	pdf.Ln(2)
 	if hasNote {
-		b.textBox("Ghi chú thêm: "+strings.TrimSpace(note), "")
+		b.textBox("Công việc chung: "+strings.TrimSpace(note), "")
 	}
 }
 
@@ -153,7 +153,7 @@ func emailTaskSection(b *strings.Builder, groups []models.TaskGroup, note string
 		}
 	}
 	if note != "" {
-		fmt.Fprintf(b, `<tr><td colspan="%d"><b>Ghi chú thêm:</b> %s</td></tr>`, len(headers), htmlText(note))
+		fmt.Fprintf(b, `<tr><td colspan="%d"><b>Công việc chung:</b> %s</td></tr>`, len(headers), htmlText(note))
 	}
 	b.WriteString(`</table>`)
 }
