@@ -115,13 +115,19 @@ func (e *Env) CreateCongViec(w http.ResponseWriter, r *http.Request) {
 		createdBy = user.EmployeeCode
 	}
 	trangThai := normalizeTrangThai(r.FormValue("trangThai"))
+	res, err := parseResources(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	var newID int64
 	err = tx.QueryRowContext(r.Context(), `
-INSERT INTO dbo.CongViec (TT, ThietBi, DM, NoiDung, KeHoach, TienDo, HomNay, NgayMai, DeXuat, LuuY, NgayBaoCao, CreatedBy, TrangThai)
+INSERT INTO dbo.CongViec (TT, ThietBi, DM, NoiDung, KeHoach, TienDo, HomNay, NgayMai, DeXuat, LuuY, NgayBaoCao, CreatedBy, TrangThai, ManpowerJson, EquipmentJson)
 OUTPUT CAST(INSERTED.Id AS BIGINT)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tt, thietBi, r.FormValue("dm"), r.FormValue("noiDung"), r.FormValue("keHoach"), tienDo,
-		r.FormValue("homNay"), r.FormValue("ngayMai"), r.FormValue("deXuat"), r.FormValue("luuY"), now, createdBy, trangThai).Scan(&newID)
+		r.FormValue("homNay"), r.FormValue("ngayMai"), r.FormValue("deXuat"), r.FormValue("luuY"), now, createdBy, trangThai,
+		res.manpowerJSON, res.equipmentJSON).Scan(&newID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -143,6 +149,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		Id: int(newID), TT: tt, ThietBi: thietBi, DM: r.FormValue("dm"), NoiDung: r.FormValue("noiDung"),
 		KeHoach: r.FormValue("keHoach"), TienDo: tienDo, HomNay: r.FormValue("homNay"), NgayMai: r.FormValue("ngayMai"),
 		DeXuat: r.FormValue("deXuat"), LuuY: r.FormValue("luuY"), NgayBaoCao: now, CreatedBy: createdBy, TrangThai: trangThai,
+		Manpower: res.manpower, Equipment: res.equipment,
 	}
 	out.Attachments = e.loadAttachments(r, out.Id)
 	writeJSON(w, 201, out)
@@ -347,6 +354,11 @@ func (e *Env) UpdateCongViec(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
+	res, err := parseResources(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	if _, err := tx.ExecContext(r.Context(), `
 UPDATE dbo.CongViec SET ThietBi=?, DM=?, NoiDung=?, KeHoach=?, TienDo=?, HomNay=?, NgayMai=?, DeXuat=?, LuuY=?, TrangThai=?
 WHERE Id=?`,
@@ -354,6 +366,15 @@ WHERE Id=?`,
 		r.FormValue("homNay"), r.FormValue("ngayMai"), r.FormValue("deXuat"), r.FormValue("luuY"), normalizeTrangThai(r.FormValue("trangThai")), id); err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	// Only when the form actually carries the Nguồn lực fields — a page
+	// loaded before this feature existed must not wipe what was entered.
+	if res.present {
+		if _, err := tx.ExecContext(r.Context(), `UPDATE dbo.CongViec SET ManpowerJson=?, EquipmentJson=? WHERE Id=?`,
+			res.manpowerJSON, res.equipmentJSON, id); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
 	}
 
 	files := []*multipart.FileHeader{}

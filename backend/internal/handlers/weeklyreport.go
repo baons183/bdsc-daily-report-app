@@ -20,9 +20,12 @@ type weeklyReportResp struct {
 	CBM         []models.CBMRow      `json:"cbm"`
 	Reliability []models.Reliability `json:"reliability"`
 	CongViec    []models.CongViec    `json:"congviec"`
-	Images      []reportImage        `json:"images"`
-	DeXuat      []report.NoteItem    `json:"deXuat"`
-	LuuY        []report.NoteItem    `json:"luuY"`
+	// ResourceTotal: Nguồn lực của mọi Công việc trong khoảng ngày, "" nếu
+	// không dòng nào có.
+	ResourceTotal string            `json:"resourceTotal"`
+	Images        []reportImage     `json:"images"`
+	DeXuat        []report.NoteItem `json:"deXuat"`
+	LuuY          []report.NoteItem `json:"luuY"`
 }
 
 // GetWeeklyReport powers the "Báo cáo tuần" tab: the same sections as the
@@ -122,6 +125,7 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 	})
 
 	latestByKey := map[string]models.CongViec{}
+	rowsByKey := map[string][]models.CongViec{}
 	homNayParts := map[string][]string{}
 	order := []string{}
 	for _, c := range sorted {
@@ -131,6 +135,7 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 		}
 		// Đã sort tăng dần nên bản ghi sau luôn mới hơn hoặc bằng bản trước.
 		latestByKey[key] = c
+		rowsByKey[key] = append(rowsByKey[key], c)
 		if txt := strings.TrimSpace(c.HomNay); txt != "" {
 			homNayParts[key] = append(homNayParts[key], "**"+c.NgayBaoCao.Format("02/01")+"**: "+txt)
 		}
@@ -142,6 +147,9 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 		if parts := homNayParts[key]; len(parts) > 0 {
 			c.HomNay = strings.Join(parts, "\n\n")
 		}
+		// Nguồn lực: tổng giờ công / giờ máy của thiết bị này cả khoảng
+		// ngày đã chọn, không phải chỉ của ngày mới nhất.
+		c.ResourceSummary = report.WeeklyResourceSummary(rowsByKey[key])
 		c.TT = i + 1
 		congviecLatest = append(congviecLatest, c)
 	}
@@ -161,16 +169,17 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, 200, weeklyReportResp{
-		KPI:         kpi,
-		SuCo:        suco,
-		SuCoSummary: summary,
-		GiamSat:     giamsat,
-		CBM:         cbm,
-		Reliability: reliability,
-		CongViec:    congviecLatest,
-		Images:      images,
-		DeXuat:      report.CombineDeXuat(suco, giamsat, congviecLatest),
-		LuuY:        report.CombineLuuY(suco, giamsat, congviecLatest),
+		KPI:           kpi,
+		SuCo:          suco,
+		SuCoSummary:   summary,
+		GiamSat:       giamsat,
+		CBM:           cbm,
+		Reliability:   reliability,
+		CongViec:      congviecLatest,
+		ResourceTotal: report.WeeklyResourceTotalText(congviecAll),
+		Images:        images,
+		DeXuat:        report.CombineDeXuat(suco, giamsat, congviecLatest),
+		LuuY:          report.CombineLuuY(suco, giamsat, congviecLatest),
 	})
 }
 

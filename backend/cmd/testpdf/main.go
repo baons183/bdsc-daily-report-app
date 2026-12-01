@@ -36,7 +36,13 @@ func main() {
 		CongViec: []models.CongViec{
 			{TT: 1, ThietBi: "Tháp T-301", DM: "STA", NoiDung: "Vệ sinh, kiểm tra ăn mòn bên trong tháp", KeHoach: "Hoàn thành 25/09", TienDo: &tienDo, HomNay: "Vệ sinh xong ngăn 1-5", NgayMai: "Tiếp tục ngăn 6-10", DeXuat: "N/A", LuuY: "Cẩn thận không gian hạn chế",
 				Attachments: []models.Attachment{{FilePath: "congviec/1/anh1.jpg"}},
+				Manpower:    []models.ManpowerItem{{DonVi: "BSR", SoNguoi: 3, SoGio: 6}, {DonVi: "PTSC", SoNguoi: 2, SoGio: 6}},
+				Equipment:   []models.EquipmentItem{{TenThietBi: "Mobile crane", SoLuong: 1, SoGio: 0}, {TenThietBi: "Boom truck", SoLuong: 1, SoGio: 2.5}},
 			},
+			{TT: 2, ThietBi: "P-1519B", DM: "ROT", NoiDung: "Bảo dưỡng bơm", KeHoach: "01/12", TienDo: &tienDo,
+				HomNay: "P-1519B:\n1. Tháo bu lông đầu hút và đầu xả của bơm (6h, 100%)\n2. Vệ sinh pump casing và đường ống (6h, 100%)\nPT-1519B:\n1. Vệ sinh bên ngoài turbine (4h, 100%)",
+				NgayMai: "Lắp lại bơm", Manpower: []models.ManpowerItem{{DonVi: "BSR", SoNguoi: 3, SoGio: 8}}},
+			{TT: 3, ThietBi: "Tháp T-302", DM: "STA", NoiDung: "Không có nguồn lực nhập", HomNay: "Kiểm tra", NgayMai: "-"},
 		},
 		CBM: []models.CBMRow{
 			{Tagname: "VIB-1201A", Equipment: "Bơm P-1201A", Description: "Độ rung cao", AlarmValue: "8.2 mm/s", AlarmLevel: "Cảnh báo"},

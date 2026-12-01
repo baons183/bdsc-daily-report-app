@@ -314,6 +314,27 @@ ALTER TABLE dbo.CongViec ADD TrangThai NVARCHAR(20) NOT NULL DEFAULT 'in_progres
 IF COL_LENGTH('dbo.Reliability', 'TrangThai') IS NULL
 ALTER TABLE dbo.Reliability ADD TrangThai NVARCHAR(20) NOT NULL DEFAULT 'in_progress';
 
+-- "Nguồn lực" of a Công việc row: Manpower (đơn vị, số người, số giờ) and
+-- Heavy equipment (tên, số lượng, số giờ) lists, as JSON arrays — see
+-- models.ManpowerItem / EquipmentItem. NULL = none entered.
+IF COL_LENGTH('dbo.CongViec', 'ManpowerJson') IS NULL
+ALTER TABLE dbo.CongViec ADD ManpowerJson NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.CongViec', 'EquipmentJson') IS NULL
+ALTER TABLE dbo.CongViec ADD EquipmentJson NVARCHAR(MAX) NULL;
+
+-- Last To / CC used for a Công việc's own report ("Gửi báo cáo"), per
+-- Thiết bị (ThietBiKey = lower-cased, trimmed) so the next day's row of the
+-- same work item is pre-filled too. Updated only after a successful send.
+IF OBJECT_ID('dbo.CongViecReportRecipients', 'U') IS NULL
+CREATE TABLE dbo.CongViecReportRecipients (
+  ThietBiKey NVARCHAR(300) NOT NULL PRIMARY KEY,
+  ThietBi NVARCHAR(300) NOT NULL,
+  ToList NVARCHAR(MAX) NOT NULL,
+  CcList NVARCHAR(MAX) NULL,
+  UpdatedBy NVARCHAR(50) NULL,
+  UpdatedAt DATETIME NOT NULL DEFAULT GETDATE()
+);
+
 -- One row per attempt to email the daily report through the Power Automate
 -- Flow (the 09:00 scheduled run, or an Admin's "Gửi lại email" click), so
 -- "why didn't the email arrive today?" is answerable from the DB instead of

@@ -33,6 +33,9 @@ type Config struct {
 	// Moderator "Kiểm tra"s a day's report — different recipients/content
 	// than the daily report Flow, so it gets its own webhook.
 	EmailFlowApprovalURL string
+	// EMAIL_FLOW_WORKITEM_URL: Flow that emails one Công việc's own daily
+	// report to recipients chosen at send time (payload carries to/cc/subject).
+	EmailFlowWorkItemURL string
 	// Base URL Approvers use to open the app from the reminder email/Teams
 	// message (e.g. http://10.x.x.x:8090) — blank omits the link instead of
 	// printing a broken one.
@@ -110,6 +113,7 @@ func Load() Config {
 		EmailFlowTestURL:          getEnv("EMAIL_FLOW_TEST_URL", ""),
 		ReportSharePointURLPrefix: getEnv("REPORT_SHAREPOINT_URL_PREFIX", ""),
 		EmailFlowApprovalURL:      getEnv("EMAIL_FLOW_APPROVAL_URL", ""),
+		EmailFlowWorkItemURL:      getEnv("EMAIL_FLOW_WORKITEM_URL", ""),
 		AppBaseURL:                getEnv("APP_BASE_URL", ""),
 		PortalURL:                 getEnv("PORTAL_URL", "http://pcu-mnt-250223:8100"),
 		RSMPdfFolder:              getEnv("RSM_PDF_FOLDER", ""),

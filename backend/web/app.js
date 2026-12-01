@@ -269,6 +269,7 @@ function exitEditMode(form) {
   if (cancelBtn) cancelBtn.hidden = true;
   const photos = form.querySelector("#congviec-edit-photos");
   if (photos) { photos.hidden = true; photos.innerHTML = ""; }
+  if (form.id === "form-congviec") setCongViecResources([], []);
 }
 
 // ---- Bộ lọc danh sách Sự cố / Giám sát / Công việc ----
@@ -455,7 +456,7 @@ document.getElementById("form-giamsat").addEventListener("submit", async e => {
 async function loadCongViec() {
   // Moderator xem/sửa được nhưng không tạo dòng mới — ẩn form thêm dòng.
   document.getElementById("form-congviec").hidden = !hasRole("CongViec");
-  await Promise.all([loadCongViecToday(), loadCongViecYesterday()]);
+  await Promise.all([loadCongViecToday(), loadCongViecYesterday(), loadResourceSuggestions()]);
 }
 async function loadCongViecToday() {
   await fetchListRows("congviec");
@@ -465,13 +466,113 @@ function renderCongViecToday() {
   const ranged = LIST_RANGED.congviec;
   const t = document.getElementById("table-congviec");
   t.innerHTML = `<tr><th>TT</th>${ranged ? "<th>Ngày báo cáo</th>" : ""}<th>Thiết bị</th><th>Phòng</th><th>Nội dung</th><th>Kế hoạch</th><th>Tiến độ (%)</th>
-      <th>Hôm nay</th><th>Ngày mai</th><th>Đề xuất</th><th>Lưu ý</th><th>Trạng thái</th><th>Ảnh</th><th></th></tr>` +
+      <th>Công việc đã thực hiện</th><th>Công việc tiếp theo</th><th>Nguồn lực</th><th>Đề xuất</th><th>Vấn đề kỹ thuật / Lưu ý</th><th>Trạng thái</th><th>Ảnh</th><th></th></tr>` +
     filterListRows("congviec").map(r => `<tr>
       <td>${r.tt}</td>${ranged ? `<td>${r.reportDate ? fmtDMY(r.reportDate) : ""}</td>` : ""}<td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td>${r.tienDo ?? 0}</td>
-      <td>${esc(r.homNay)}</td><td>${esc(r.ngayMai)}</td><td>${esc(r.deXuat)}</td><td>${esc(r.luuY)}</td><td>${listTrangThaiSelect("congviec", r)}</td>
+      <td>${esc(r.homNay)}</td><td>${esc(r.ngayMai)}</td><td style="white-space:nowrap">${resourceHtml(r)}</td><td>${esc(r.deXuat)}</td><td>${esc(r.luuY)}</td><td>${listTrangThaiSelect("congviec", r)}</td>
       <td>${(r.attachments||[]).map(a => `<img class="thumb" src="/uploads/${a.filePath}">`).join("")}</td>
-      <td>${actionButtons("CongViec", r)}</td>
+      <td style="white-space:nowrap">${actionButtons("CongViec", r)}${canEdit(r.createdBy) ? `<div style="margin-top:4px"><button class="btn" style="margin-top:0;background:#1e8449" onclick="openCongViecReport(${r.id})">Gửi báo cáo</button></div>` : ""}</td>
     </tr>`).join("");
+}
+
+// ---- Gửi báo cáo ngày riêng cho 1 dòng Công việc trọng tâm ----
+// Chỉ nội dung của công việc đó (không KPI/Sự cố/Giám sát). Xem trước đúng
+// nội dung sẽ gửi, nhập người nhận mỗi lần gửi. Quyền giống nút Sửa.
+// Tiêu đề / Phòng / Người ký: mặc định theo dòng và NGƯỜI TẠO dòng (server
+// tính), sửa được - khung xem trước cập nhật sau khi ngừng gõ.
+let CV_REPORT_ID = null;
+let CV_PREVIEW_TIMER = null;
+function cvReportFields() {
+  return {
+    title: document.getElementById("cvReportTitle").value,
+    department: document.getElementById("cvReportDept").value,
+    signer: document.getElementById("cvReportSigner").value,
+  };
+}
+async function loadCongViecPreview(overrides) {
+  const err = document.getElementById("cvReportErr");
+  const qs = overrides ? "?" + new URLSearchParams(overrides).toString() : "";
+  try {
+    const p = await api(`/api/congviec/${CV_REPORT_ID}/report-preview${qs}`);
+    document.getElementById("cvReportSubject").textContent = "Tiêu đề email: " + p.subject;
+    document.getElementById("cvReportPreview").srcdoc = p.html;
+    err.textContent = "";
+    return p;
+  } catch (e) {
+    err.textContent = "Không tải được nội dung: " + e.message;
+    return null;
+  }
+}
+function queueCongViecPreview() {
+  clearTimeout(CV_PREVIEW_TIMER);
+  CV_PREVIEW_TIMER = setTimeout(() => loadCongViecPreview(cvReportFields()), 400);
+}
+async function openCongViecReport(id) {
+  CV_REPORT_ID = id;
+  ["cvReportTo", "cvReportCc", "cvReportTitle", "cvReportDept", "cvReportSigner"].forEach(k => document.getElementById(k).value = "");
+  document.getElementById("cvReportErr").textContent = "";
+  document.getElementById("cvReportSubject").textContent = "Đang tải nội dung...";
+  document.getElementById("cvReportPreview").srcdoc = "";
+  document.getElementById("cvReportSendBtn").disabled = false;
+  document.getElementById("cvReportModal").hidden = false;
+  const p = await loadCongViecPreview(null);
+  if (p) {
+    document.getElementById("cvReportTitle").value = p.title || "";
+    document.getElementById("cvReportDept").value = p.department || "";
+    document.getElementById("cvReportSigner").value = p.signer || "";
+    // To/CC lần gửi trước của cùng Thiết bị - sửa được trước khi gửi.
+    document.getElementById("cvReportTo").value = p.to || "";
+    document.getElementById("cvReportCc").value = p.cc || "";
+  }
+  document.getElementById("cvReportTo").focus();
+}
+// Mở PDF (đúng như sẽ lưu khi Gửi) ở tab mới - cần gửi kèm token nên tải
+// về dạng blob rồi mở, không mở thẳng URL được.
+async function viewCongViecReportPdf() {
+  const err = document.getElementById("cvReportErr");
+  const btn = document.getElementById("cvReportPdfBtn");
+  const win = window.open("", "_blank"); // mở ngay trong lúc bấm, tránh bị chặn popup
+  btn.disabled = true; btn.textContent = "Đang tạo PDF...";
+  try {
+    const qs = new URLSearchParams(cvReportFields()).toString();
+    const res = await fetch(`/api/congviec/${CV_REPORT_ID}/report-pdf?${qs}`, { headers: { Authorization: "Bearer " + TOKEN } });
+    if (!res.ok) throw new Error((await res.text()) || res.statusText);
+    const url = URL.createObjectURL(await res.blob());
+    if (win) win.location = url; else window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    err.textContent = "";
+  } catch (e) {
+    if (win) win.close();
+    err.textContent = "Không tạo được PDF: " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Xem PDF";
+  }
+}
+function closeCongViecReport() {
+  clearTimeout(CV_PREVIEW_TIMER);
+  document.getElementById("cvReportModal").hidden = true;
+  CV_REPORT_ID = null;
+}
+async function sendCongViecReport() {
+  const to = document.getElementById("cvReportTo").value.trim();
+  const cc = document.getElementById("cvReportCc").value.trim();
+  const err = document.getElementById("cvReportErr");
+  if (!to) { err.textContent = "Chưa nhập người nhận (To)."; return; }
+  const fields = cvReportFields();
+  if (!fields.title.trim()) { err.textContent = "Chưa nhập tiêu đề."; return; }
+  const btn = document.getElementById("cvReportSendBtn");
+  btn.disabled = true; err.textContent = ""; btn.textContent = "Đang gửi...";
+  try {
+    await api(`/api/congviec/${CV_REPORT_ID}/send-report`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to, cc, ...fields }),
+    });
+    closeCongViecReport();
+    alert("Đã gửi báo cáo tới: " + to + (cc ? "\nCC: " + cc : "") + "\nĐã lưu PDF vào thư mục báo cáo (CongViec).");
+  } catch (e) {
+    err.textContent = "Không gửi được: " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Gửi email";
+  }
 }
 // Danh sách Công việc hôm qua, chỉ để xem/tái sử dụng - không sửa/xoá được
 // ở đây (đã bị khoá theo checkNotLocked nếu ngày đó đã Kiểm tra rồi, và dù
@@ -483,7 +584,7 @@ async function loadCongViecYesterday() {
   CONGVIEC_YESTERDAY_CACHE = Object.fromEntries(rows.map(r => [r.id, r]));
   const t = document.getElementById("table-congviec-yesterday");
   t.innerHTML = `<tr><th>Thiết bị</th><th>Phòng</th><th>Nội dung</th><th>Kế hoạch</th><th>Tiến độ (%)</th>
-      <th>Hôm nay</th><th>Ngày mai</th><th></th></tr>` +
+      <th>Công việc đã thực hiện</th><th>Công việc tiếp theo</th><th></th></tr>` +
     (rows.length === 0
       ? '<tr><td colspan="8" style="text-align:center;color:#888">Không có dữ liệu hôm qua</td></tr>'
       : rows.map(r => `<tr>
@@ -501,8 +602,109 @@ function reuseCongViecYesterday(id) {
     const el = form.elements[k];
     if (el) el.value = r[k] ?? "";
   });
+  // Đội làm thường giữ nguyên qua nhiều ngày - chép luôn Nguồn lực, người
+  // dùng chỉ cần sửa lại số giờ.
+  setCongViecResources(r.manpower, r.equipment);
   form.scrollIntoView({ behavior: "smooth", block: "start" });
 }
+// ---- Nguồn lực của dòng Công việc: Manpower + Heavy equipment ----
+// Mỗi dòng Manpower là 1 nhóm cùng đơn vị, mọi người làm cùng số giờ:
+// giờ công = số người × số giờ (không ghi tên). Heavy equipment gõ tự do
+// (có gợi ý các tên đã từng nhập), giờ máy = số lượng × số giờ. Các ô này
+// không có name= nên FormData không lấy; lúc gửi được gom thành JSON.
+function fmtNum(n) { return Math.round(n * 100) / 100; }
+function resRowHtml(listId, name, count, hours) {
+  return `<td><input class="res-name" list="${listId}" autocomplete="off" value="${esc(name ?? "")}"></td>
+    <td><input class="res-count" type="number" min="0" step="1" value="${esc(count ?? "")}"></td>
+    <td><input class="res-hours" type="number" min="0" max="24" step="any" value="${esc(hours ?? "")}"></td>
+    <td class="res-calc"></td>
+    <td><button type="button" title="Xoá dòng" onclick="this.closest('tr').remove(); updateResourceTotals()">✕</button></td>`;
+}
+function addResRow(tableId, listId, name, count, hours) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = resRowHtml(listId, name, count, hours);
+  tr.addEventListener("input", updateResourceTotals);
+  document.querySelector(`#${tableId} tbody`).appendChild(tr);
+  updateResourceTotals();
+  return tr;
+}
+function addManpowerRow(m) {
+  const tr = addResRow("cv-manpower", "cv-donvi-list", m?.donVi, m?.soNguoi, m?.soGio);
+  if (!m) tr.querySelector(".res-name").focus();
+}
+function addEquipmentRow(e) {
+  const tr = addResRow("cv-equipment", "cv-thietbinang-list", e?.tenThietBi, e?.soLuong, e?.soGio);
+  if (!e) tr.querySelector(".res-name").focus();
+}
+function readResRows(tableId) {
+  return [...document.querySelectorAll(`#${tableId} tbody tr`)].map(tr => ({
+    name: tr.querySelector(".res-name").value.trim(),
+    count: Number(tr.querySelector(".res-count").value || 0),
+    hours: Number(tr.querySelector(".res-hours").value || 0),
+  })).filter(x => x.name || x.count || x.hours);
+}
+function updateResourceTotals() {
+  let people = 0, manHours = 0, machineHours = 0;
+  document.querySelectorAll("#cv-manpower tbody tr").forEach(tr => {
+    const c = Number(tr.querySelector(".res-count").value || 0), h = Number(tr.querySelector(".res-hours").value || 0);
+    tr.querySelector(".res-calc").textContent = c && h ? fmtNum(c * h) : "";
+    people += c; manHours += c * h;
+  });
+  document.querySelectorAll("#cv-equipment tbody tr").forEach(tr => {
+    const c = Number(tr.querySelector(".res-count").value || 0), h = Number(tr.querySelector(".res-hours").value || 0);
+    tr.querySelector(".res-calc").textContent = c && h ? fmtNum(c * h) : "";
+    machineHours += c * h;
+  });
+  const mp = document.getElementById("cv-manpower-total"), eq = document.getElementById("cv-equipment-total");
+  if (mp) mp.textContent = people ? `Tổng: ${people} người – ${fmtNum(manHours)} giờ công` : "";
+  if (eq) eq.textContent = machineHours ? `Tổng: ${fmtNum(machineHours)} giờ máy` : "";
+}
+function setCongViecResources(manpower, equipment) {
+  document.querySelector("#cv-manpower tbody").innerHTML = "";
+  document.querySelector("#cv-equipment tbody").innerHTML = "";
+  (manpower || []).forEach(m => addManpowerRow(m));
+  (equipment || []).forEach(e => addEquipmentRow(e));
+  updateResourceTotals();
+}
+function getCongViecResources() {
+  const manpower = readResRows("cv-manpower").map(x => {
+    if (!x.name) throw new Error("Manpower: chưa nhập tên Đơn vị.");
+    if (x.count < 0 || x.hours < 0 || x.hours > 24) throw new Error(`Manpower ${x.name}: số người không âm, số giờ từ 0 đến 24.`);
+    return { donVi: x.name, soNguoi: Math.round(x.count), soGio: x.hours };
+  });
+  const equipment = readResRows("cv-equipment").map(x => {
+    if (!x.name) throw new Error("Heavy equipment: chưa nhập tên thiết bị.");
+    if (x.count < 0 || x.hours < 0 || x.hours > 24) throw new Error(`Heavy equipment ${x.name}: số lượng không âm, số giờ từ 0 đến 24.`);
+    return { tenThietBi: x.name, soLuong: Math.round(x.count), soGio: x.hours };
+  });
+  return { manpower, equipment };
+}
+async function loadResourceSuggestions() {
+  try {
+    const s = await api("/api/congviec/resource-suggestions");
+    const fill = (id, list) => { document.getElementById(id).innerHTML = (list || []).map(v => `<option value="${esc(v)}">`).join(""); };
+    fill("cv-donvi-list", s.donVi);
+    fill("cv-thietbinang-list", s.thietBiNang);
+  } catch (e) { /* chỉ là gợi ý - lỗi thì bỏ qua */ }
+}
+// Ô Nguồn lực trong các bảng xem: mỗi đơn vị / thiết bị nặng 1 dòng.
+function resourceLines(c) {
+  if (c.resourceSummary) return c.resourceSummary.split("\n");
+  return [
+    ...(c.manpower || []).map(m => `${m.donVi}: ${m.soNguoi} người – ${fmtNum(m.soNguoi * m.soGio)} giờ công`),
+    ...(c.equipment || []).map(e => `${e.tenThietBi} ×${e.soLuong}: ${fmtNum(e.soLuong * e.soGio)} giờ máy`),
+  ];
+}
+function resourceHtml(c) { return resourceLines(c).map(esc).join("<br>"); }
+function resourceTotalText(rows) {
+  let people = 0, manHours = 0, machineHours = 0, any = false;
+  rows.forEach(c => {
+    (c.manpower || []).forEach(m => { people += m.soNguoi; manHours += m.soNguoi * m.soGio; any = true; });
+    (c.equipment || []).forEach(e => { machineHours += e.soLuong * e.soGio; any = true; });
+  });
+  return any ? `Tổng nguồn lực: ${people} người – ${fmtNum(manHours)} giờ công; thiết bị nặng: ${fmtNum(machineHours)} giờ máy` : "";
+}
+
 function editCongViec(id) {
   const r = ROWS_CACHE.congviec[id];
   if (!r) return;
@@ -510,6 +712,7 @@ function editCongViec(id) {
     thietBi: r.thietBi, dm: r.dm, noiDung: r.noiDung, keHoach: r.keHoach, tienDo: r.tienDo ?? 0,
     homNay: r.homNay, ngayMai: r.ngayMai, deXuat: r.deXuat, luuY: r.luuY, trangThai: r.trangThai,
   });
+  setCongViecResources(r.manpower, r.equipment);
   renderCongViecEditPhotos(id);
 }
 // Ảnh hiện có của dòng đang sửa, mỗi ảnh có nút ✕ xoá ngay (gọi API luôn,
@@ -545,6 +748,10 @@ document.getElementById("form-congviec").addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.target;
   const fd = new FormData(form);
+  let res;
+  try { res = getCongViecResources(); } catch (err) { alert(err.message); return; }
+  fd.set("manpower", JSON.stringify(res.manpower));
+  fd.set("equipment", JSON.stringify(res.equipment));
   const editId = form.dataset.editId;
   if (editId) {
     await api(`/api/congviec/${editId}`, { method: "PUT", body: fd });
@@ -552,6 +759,7 @@ document.getElementById("form-congviec").addEventListener("submit", async e => {
   } else {
     await api("/api/congviec", { method: "POST", body: fd });
     form.reset();
+    setCongViecResources([], []);
   }
   loadCongViec();
 });
@@ -849,7 +1057,7 @@ function renderWeeklyReport(d) {
   const congviecRows = filterByTrangThai(d.congviec || []).map(c => [
   esc(c.tt), esc(c.thietBi), esc(c.dm), esc(c.noiDung), esc(c.keHoach), esc(c.tienDo ?? 0),
   esc(c.homNay).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>"),
-  esc(c.ngayMai), esc(trangThaiLabel(c.trangThai)),
+  esc(c.ngayMai), resourceHtml(c), esc(trangThaiLabel(c.trangThai)),
 ]);
   const dexuatRows = (d.deXuat || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const luuyRows = (d.luuY || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
@@ -902,7 +1110,8 @@ function renderWeeklyReport(d) {
       ${rvTable(["TT", "Thiết bị", "Vấn đề phát hiện", "Phương án xử lý", "Đơn vị thực hiện", "Thời hạn", "Trạng thái"], reliabilityRows)}
 
       <div class="rv-heading">KẾT QUẢ THỰC HIỆN CÔNG VIỆC BDSC TRỌNG TÂM</div>
-      ${rvTable(["TT", "Thiết bị", "Phòng", "Nội dung", "Kế hoạch", "Tiến độ (%)", "Đã thực hiện", "Ngày mai", "Trạng thái"], congviecRows)}
+      ${rvTable(["TT", "Thiết bị", "Phòng", "Nội dung", "Kế hoạch", "Tiến độ (%)", "Công việc đã thực hiện", "Công việc tiếp theo", "Nguồn lực", "Trạng thái"], congviecRows)}
+      ${d.resourceTotal ? `<div style="text-align:right;font-weight:bold;margin-top:4px">${esc(d.resourceTotal)}</div>` : ""}
 
       <div class="rv-heading">VẤN ĐỀ CẦN ĐỀ XUẤT</div>
       ${rvTable(["TT", "Thiết bị", "Đề xuất"], dexuatRows, "Không có đề xuất.")}
@@ -1027,7 +1236,8 @@ function renderReportView(d) {
     esc(r.tt), esc(r.thietBi), esc(r.vanDe), esc(r.phuongAn), esc(r.donVi),
     r.thoiHan ? `<span style="white-space:nowrap">${esc(r.thoiHan.substring(0, 10))}</span>` : "",
   ]);
-  const congviecRows = (d.congViec || []).map(c => [c.tt, c.thietBi, c.dm, c.noiDung, c.keHoach, c.tienDo ?? 0, c.homNay, c.ngayMai].map(esc));
+  const congviecRows = (d.congViec || []).map(c => [...[c.tt, c.thietBi, c.dm, c.noiDung, c.keHoach, c.tienDo ?? 0, c.homNay, c.ngayMai].map(esc), resourceHtml(c)]);
+  const congviecTotal = resourceTotalText(d.congViec || []);
   const dexuatRows = (d.deXuat || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const luuyRows = (d.luuY || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const images = d.images || [];
@@ -1054,7 +1264,8 @@ function renderReportView(d) {
       ${rvTable(["TT", "Thiết bị", "Vấn đề phát hiện", "Phương án xử lý", "Đơn vị thực hiện", "Thời hạn"], reliabilityRows,"Các thiết bị hoạt động ổn định.")}
 
       <div class="rv-heading">4. KẾT QUẢ THỰC HIỆN CÁC CÔNG VIỆC TRỌNG TÂM</div>
-      ${rvTable(["TT", "Thiết bị", "DM", "Nội dung", "Kế hoạch", "Tiến độ (%)", "Hôm nay", "Ngày mai"], congviecRows, "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.")}
+      ${rvTable(["TT", "Thiết bị", "DM", "Nội dung", "Kế hoạch", "Tiến độ (%)", "Công việc đã thực hiện", "Công việc tiếp theo", "Nguồn lực"], congviecRows, "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.")}
+      ${congviecTotal ? `<div style="text-align:right;font-weight:bold;margin-top:4px">${esc(congviecTotal)}</div>` : ""}
 
       <div class="rv-heading">5. VẤN ĐỀ CẦN ĐỀ XUẤT</div>
       ${rvTable(["TT", "Thiết bị", "Đề xuất"], dexuatRows, "Không có đề xuất.")}
@@ -1403,11 +1614,11 @@ async function loadEmailLog() {
   const box = document.getElementById("email-log");
   try {
     const rows = (await api("/api/report/email-log")) || [];
-    const label = { schedule: "Tự động", resend: "Gửi lại" };
+    const label = { schedule: "Tự động", resend: "Gửi lại", congviec: "Báo cáo công việc riêng" };
     box.innerHTML = rows.length === 0
       ? '<span style="color:#888">Chưa có lần gửi email nào được ghi lại.</span>'
-      : `<table><tr><th>Thời gian gửi</th><th>Báo cáo ngày</th><th>Cách gửi</th><th>Kết quả</th><th>Lỗi</th></tr>` +
-        rows.map(r => `<tr><td>${esc(r.sentAt)}</td><td>${fmtDMY(r.reportDate)}</td><td>${esc(label[r.trigger] || r.trigger)}</td>
+      : `<table><tr><th>Thời gian gửi</th><th>Báo cáo ngày</th><th>Cách gửi</th><th>Gửi tới</th><th>Kết quả</th><th>Lỗi</th></tr>` +
+        rows.map(r => `<tr><td>${esc(r.sentAt)}</td><td>${fmtDMY(r.reportDate)}</td><td>${esc(label[r.trigger] || r.trigger)}</td><td>${esc(r.target || "")}</td>
           <td style="color:${r.status === "OK" ? "#1e8449" : "#c0392b"}">${r.status === "OK" ? "Đã gửi" : esc(r.status)}</td><td>${esc(r.error)}</td></tr>`).join("") +
         `</table>`;
   } catch (e) {

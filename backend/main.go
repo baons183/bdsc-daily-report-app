@@ -40,7 +40,7 @@ func main() {
 	}
 	log.Printf("da ket noi database %s/%s", cfg.DBServer, cfg.DBDatabase)
 
-	env := &handlers.Env{DB: conn, UploadsDir: cfg.UploadsDir, AssetDBName: cfg.AssetDBName, CBMExcelPath: cfg.CBMExcelPath, EmailFlowApprovalURL: cfg.EmailFlowApprovalURL, AppBaseURL: cfg.AppBaseURL, RSMPdfFolder: cfg.RSMPdfFolder, ReportsDir: cfg.ReportsDir, ReportSharePointURLPrefix: cfg.ReportSharePointURLPrefix}
+	env := &handlers.Env{DB: conn, UploadsDir: cfg.UploadsDir, AssetDBName: cfg.AssetDBName, CBMExcelPath: cfg.CBMExcelPath, EmailFlowApprovalURL: cfg.EmailFlowApprovalURL, EmailFlowWorkItemURL: cfg.EmailFlowWorkItemURL, AppBaseURL: cfg.AppBaseURL, RSMPdfFolder: cfg.RSMPdfFolder, ReportsDir: cfg.ReportsDir, ReportSharePointURLPrefix: cfg.ReportSharePointURLPrefix}
 
 	mux := http.NewServeMux()
 
@@ -70,6 +70,10 @@ func main() {
 
 	mux.Handle("GET /api/congviec", authMw(http.HandlerFunc(env.ListCongViec)))
 	mux.Handle("GET /api/congviec/yesterday", authMw(http.HandlerFunc(env.ListCongViecYesterday)))
+	mux.Handle("GET /api/congviec/{id}/report-preview", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.PreviewCongViecReport))))
+	mux.Handle("GET /api/congviec/{id}/report-pdf", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.CongViecReportPDF))))
+	mux.Handle("POST /api/congviec/{id}/send-report", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.SendCongViecReport))))
+	mux.Handle("GET /api/congviec/resource-suggestions", authMw(http.HandlerFunc(env.CongViecResourceSuggestions)))
 	mux.Handle("POST /api/congviec", authMw(http.HandlerFunc(auth.RequireRole("CongViec", env.CreateCongViec))))
 	mux.Handle("PUT /api/congviec/{id}", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.UpdateCongViec))))
 	mux.Handle("DELETE /api/congviec/{id}", authMw(http.HandlerFunc(auth.RequireRole("CongViec", env.DeleteCongViec))))
@@ -180,7 +184,8 @@ func main() {
 	}))))
 
 	mux.Handle("GET /api/report/email-log", authMw(http.HandlerFunc(auth.RequireRole("Admin", func(w http.ResponseWriter, r *http.Request) {
-		rows, err := conn.QueryContext(r.Context(), `SELECT TOP 15 CONVERT(varchar(10), ReportDate, 23), Trigger_, Status, ISNULL(ErrorMessage,''), CONVERT(varchar(19), SentAt, 120) FROM dbo.ReportEmailLog ORDER BY Id DESC`)
+		rows, err := conn.QueryContext(r.Context(), `SELECT TOP 15 CONVERT(varchar(10), ReportDate, 23), Trigger_, Status, ISNULL(ErrorMessage,''), CONVERT(varchar(19), SentAt, 120),
+       CASE WHEN Trigger_ = 'congviec' THEN ISNULL(FilePath,'') ELSE '' END FROM dbo.ReportEmailLog ORDER BY Id DESC`)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
@@ -192,11 +197,12 @@ func main() {
 			Status     string `json:"status"`
 			Error      string `json:"error"`
 			SentAt     string `json:"sentAt"`
+			Target     string `json:"target"`
 		}
 		out := []entry{}
 		for rows.Next() {
 			var e entry
-			if rows.Scan(&e.ReportDate, &e.Trigger, &e.Status, &e.Error, &e.SentAt) == nil {
+			if rows.Scan(&e.ReportDate, &e.Trigger, &e.Status, &e.Error, &e.SentAt, &e.Target) == nil {
 				out = append(out, e)
 			}
 		}

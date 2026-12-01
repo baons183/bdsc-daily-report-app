@@ -76,9 +76,38 @@ type CongViec struct {
 	CreatedBy   string       `json:"createdBy"`
 	Attachments []Attachment `json:"attachments"`
 	TrangThai   string       `json:"trangThai"`
+	// Manpower / Equipment: "Nguồn lực" of the work item — one entry per
+	// đơn vị (BSR, PTSC...) / per heavy equipment. Stored as JSON in
+	// dbo.CongViec.ManpowerJson / EquipmentJson; never nil once fetched.
+	Manpower  []ManpowerItem  `json:"manpower"`
+	Equipment []EquipmentItem `json:"equipment"`
 	// ReportDate: as SuCo.ReportDate, filled in only by ListCongViec.
 	ReportDate string `json:"reportDate,omitempty"`
+	// ResourceSummary: only set by Báo cáo tuần — the week's Nguồn lực per
+	// thiết bị already summed up (giờ công / giờ máy), one line per đơn vị
+	// or equipment.
+	ResourceSummary string `json:"resourceSummary,omitempty"`
 }
+
+// ManpowerItem is one group of people from the same đơn vị who all worked
+// the same number of hours: giờ công = SoNguoi × SoGio. No names (by design).
+type ManpowerItem struct {
+	DonVi   string  `json:"donVi"`
+	SoNguoi int     `json:"soNguoi"`
+	SoGio   float64 `json:"soGio"`
+}
+
+func (m ManpowerItem) GioCong() float64 { return float64(m.SoNguoi) * m.SoGio }
+
+// EquipmentItem is one kind of heavy equipment (free text for now — meant to
+// become a pick from a library later): giờ máy = SoLuong × SoGio.
+type EquipmentItem struct {
+	TenThietBi string  `json:"tenThietBi"`
+	SoLuong    int     `json:"soLuong"`
+	SoGio      float64 `json:"soGio"`
+}
+
+func (e EquipmentItem) GioMay() float64 { return float64(e.SoLuong) * e.SoGio }
 
 type KPIEntry struct {
 	Id         int       `json:"id"`

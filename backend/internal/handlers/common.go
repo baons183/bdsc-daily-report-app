@@ -19,6 +19,7 @@ type Env struct {
 	AssetDBName               string
 	CBMExcelPath              string
 	EmailFlowApprovalURL      string
+	EmailFlowWorkItemURL      string
 	AppBaseURL                string
 	RSMPdfFolder              string
 	ReportsDir                string

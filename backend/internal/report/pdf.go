@@ -240,10 +240,41 @@ func (b *builder) table(headers []string, widths []float64, rows [][]string, emp
 	drawHeader := func() {
 		pdf.SetFont("Times", "B", 9)
 		pdf.SetFillColor(224, 224, 224)
+		// A header too long for its column wraps onto more lines (all
+		// headers then share the taller row); one that fits looks exactly
+		// as before — a single 7mm row.
+		hdrLines := make([][]string, len(headers))
+		maxLines := 1
 		for i, h := range headers {
-			pdf.CellFormat(widths[i], 7, h, "1", 0, "C", true, 0, "")
+			if pdf.GetStringWidth(h) <= widths[i]-0.5 { // fits (e.g. "TT" in 8mm) — never split
+				hdrLines[i] = []string{h}
+				continue
+			}
+			for _, l := range wrapText(pdf, h, widths[i]-2*pdf.GetCellMargin()) {
+				hdrLines[i] = append(hdrLines[i], string(l))
+			}
+			if len(hdrLines[i]) > maxLines {
+				maxLines = len(hdrLines[i])
+			}
 		}
-		pdf.Ln(-1)
+		if maxLines == 1 {
+			for i, h := range headers {
+				pdf.CellFormat(widths[i], 7, h, "1", 0, "C", true, 0, "")
+			}
+			pdf.Ln(-1)
+		} else {
+			const lineH = 4.0
+			rowH := float64(maxLines)*lineH + 3
+			x, y := pdf.GetX(), pdf.GetY()
+			for i := range headers {
+				pdf.Rect(x, y, widths[i], rowH, "FD")
+				top := y + (rowH-float64(len(hdrLines[i]))*lineH)/2
+				pdf.SetXY(x, top)
+				pdf.MultiCell(widths[i], lineH, strings.Join(hdrLines[i], "\n"), "", "C", false)
+				x += widths[i]
+			}
+			pdf.SetXY(marginLeft, y+rowH)
+		}
 		pdf.SetFont("Times", "", 9)
 	}
 	if pdf.GetY()+20 > pageBottom {
@@ -255,7 +286,7 @@ func (b *builder) table(headers []string, widths []float64, rows [][]string, emp
 		maxLines := 1
 		cellLines := make([][]string, len(row))
 		for i, cell := range row {
-			raw := pdf.SplitLines([]byte(cell), widths[i]-2)
+			raw := wrapText(pdf, cell, widths[i]-2-2*pdf.GetCellMargin())
 			var lines []string
 			for _, l := range raw {
 				lines = append(lines, string(l))
@@ -359,7 +390,7 @@ func (b *builder) tableGrouped(groups []groupedHeader, widths []float64, rows []
 		maxLines := 1
 		cellLines := make([][]string, len(row))
 		for i, cell := range row {
-			raw := pdf.SplitLines([]byte(cell), widths[i]-2)
+			raw := wrapText(pdf, cell, widths[i]-2-2*pdf.GetCellMargin())
 			var lines []string
 			for _, l := range raw {
 				lines = append(lines, string(l))
@@ -595,13 +626,21 @@ func (b *builder) sectionReliability(rows []models.Reliability) {
 
 func (b *builder) sectionCongViec(rows []models.CongViec) {
 	b.heading("4. KẾT QUẢ THỰC HIỆN CÁC CÔNG VIỆC TRỌNG TÂM")
-	headers := []string{"TT", "Thiết bị", "DM", "Nội dung", "Kế hoạch", "Tiến độ (%)", "Hôm nay", "Ngày mai"}
-	widths := []float64{8, 18, 12, 44, 25, 18, 43, 22}
+	headers := []string{"TT", "Thiết bị", "DM", "Nội dung", "Kế hoạch", "Tiến độ (%)", "Công việc đã thực hiện", "Công việc tiếp theo", "Nguồn lực"}
+	widths := []float64{8, 17, 12, 28, 17, 12, 31, 23, 42}
 	var data [][]string
 	for _, c := range rows {
-		data = append(data, []string{strconv.Itoa(c.TT), c.ThietBi, c.DM, c.NoiDung, c.KeHoach, fmtFloatOrZero(c.TienDo), c.HomNay, c.NgayMai})
+		data = append(data, []string{strconv.Itoa(c.TT), c.ThietBi, c.DM, c.NoiDung, c.KeHoach, fmtFloatOrZero(c.TienDo), c.HomNay, c.NgayMai, ResourceText(c)})
 	}
 	b.table(headers, widths, data, "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.")
+	if total := ResourceTotalsText(rows); total != "" {
+		pdf := b.pdf
+		pdf.SetY(pdf.GetY() - 2) // table() leaves a 2mm gap — sit right under it
+		pdf.SetFont("Times", "B", 9)
+		pdf.CellFormat(usableWidth, 6, total, "1", 1, "R", false, 0, "")
+		pdf.SetFont("Times", "", 11)
+		pdf.Ln(2)
+	}
 }
 
 func (b *builder) sectionDeXuat(suco []models.SuCo, giamsat []models.GiamSat, congviec []models.CongViec) {
@@ -630,6 +669,12 @@ func (b *builder) sectionLuuY(suco []models.SuCo, giamsat []models.GiamSat, cong
 // as the original Word report — one bordered row per photo, with the actual
 // image fitted (aspect-preserved) inside its cell, rather than a loose grid.
 func (b *builder) sectionImages(rows []models.CongViec) {
+	b.sectionImagesTitled(rows, "7. MỘT SỐ HÌNH ẢNH THỰC HIỆN CÔNG VIỆC TẠI HIỆN TRƯỜNG", "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.")
+}
+
+// sectionImagesTitled is sectionImages with its own heading / no-photo text
+// (also used by the one-work-item report, workitem_pdf.go).
+func (b *builder) sectionImagesTitled(rows []models.CongViec, heading, emptyMsg string) {
 	type photo struct {
 		path    string
 		thietBi string
@@ -647,14 +692,15 @@ func (b *builder) sectionImages(rows []models.CongViec) {
 	// Nếu mục 6 đã đi quá nửa trang, sang trang mới cho mục 7 đỡ bị vỡ
 	// header (không đủ chỗ cho ảnh đầu tiên); còn dưới nửa trang thì nối
 	// tiếp luôn, đỡ lãng phí giấy.
-	if b.pdf.GetY() > pageTop+(pageBottom-pageTop)/2 {
+	// (Không có ảnh thì chỉ là 1 dòng thông báo - không cần sang trang.)
+	if len(photos) > 0 && b.pdf.GetY() > pageTop+(pageBottom-pageTop)/2 {
 		b.pdf.AddPage()
 	}
-	b.heading("7. MỘT SỐ HÌNH ẢNH THỰC HIỆN CÔNG VIỆC TẠI HIỆN TRƯỜNG")
+	b.heading(heading)
 	pdf := b.pdf
 	if len(photos) == 0 {
 		pdf.SetFont("Times", "I", 10)
-		pdf.CellFormat(usableWidth, 6, "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.", "1", 1, "C", false, 0, "")
+		pdf.CellFormat(usableWidth, 6, emptyMsg, "1", 1, "C", false, 0, "")
 		pdf.SetFont("Times", "", 11)
 		return
 	}
@@ -787,4 +833,42 @@ func Generate(cfg BuildInput) (string, error) {
 		return "", err
 	}
 	return outPath, nil
+}
+
+// wrapText splits s into lines no wider than w (mm) in the current font,
+// word by word, keeping the text's own line breaks. fpdf's SplitLines can't
+// be used for this: it measures UTF-8 byte by byte, so every Vietnamese
+// accented letter counts as 2-3 characters and cells wrapped far too early.
+// A single word longer than w is broken between letters.
+func wrapText(pdf *fpdf.Fpdf, s string, w float64) []string {
+	var out []string
+	for _, para := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		line := ""
+		for _, word := range strings.Fields(para) {
+			cand := word
+			if line != "" {
+				cand = line + " " + word
+			}
+			if pdf.GetStringWidth(cand) <= w {
+				line = cand
+				continue
+			}
+			if line != "" {
+				out = append(out, line)
+				line = ""
+			}
+			for pdf.GetStringWidth(word) > w {
+				r := []rune(word)
+				n := 1
+				for n < len(r) && pdf.GetStringWidth(string(r[:n+1])) <= w {
+					n++
+				}
+				out = append(out, string(r[:n]))
+				word = string(r[n:])
+			}
+			line = word
+		}
+		out = append(out, line)
+	}
+	return out
 }

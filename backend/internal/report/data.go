@@ -74,10 +74,28 @@ FROM dbo.GiamSat WHERE NgayBaoCao >= ? AND NgayBaoCao <= ? ORDER BY Id DESC`, wi
 // first — see FetchSuCo's comment on the ORDER BY Id DESC + in-memory TT
 // renumbering.
 func FetchCongViec(ctx context.Context, db *sql.DB, start, end time.Time) ([]models.CongViec, error) {
+	return fetchCongViecWhere(ctx, db, `NgayBaoCao >= ? AND NgayBaoCao <= ?`, window.SQL(start), window.SQL(end))
+}
+
+// FetchCongViecByID returns one dbo.CongViec row with its attachments and
+// Nguồn lực (sql.ErrNoRows if it doesn't exist). Its TT is always 1.
+func FetchCongViecByID(ctx context.Context, db *sql.DB, id int) (models.CongViec, error) {
+	rows, err := fetchCongViecWhere(ctx, db, `Id = ?`, id)
+	if err != nil {
+		return models.CongViec{}, err
+	}
+	if len(rows) == 0 {
+		return models.CongViec{}, sql.ErrNoRows
+	}
+	return rows[0], nil
+}
+
+func fetchCongViecWhere(ctx context.Context, db *sql.DB, where string, args ...interface{}) ([]models.CongViec, error) {
 	rows, err := db.QueryContext(ctx, `
 SELECT Id, TT, ThietBi, ISNULL(DM,''), ISNULL(NoiDung,''), ISNULL(KeHoach,''), TienDo,
-       ISNULL(HomNay,''), ISNULL(NgayMai,''), ISNULL(DeXuat,''), ISNULL(LuuY,''), NgayBaoCao, ISNULL(CreatedBy,''), TrangThai
-FROM dbo.CongViec WHERE NgayBaoCao >= ? AND NgayBaoCao <= ? ORDER BY Id DESC`, window.SQL(start), window.SQL(end))
+       ISNULL(HomNay,''), ISNULL(NgayMai,''), ISNULL(DeXuat,''), ISNULL(LuuY,''), NgayBaoCao, ISNULL(CreatedBy,''), TrangThai,
+       ISNULL(ManpowerJson,''), ISNULL(EquipmentJson,'')
+FROM dbo.CongViec WHERE `+where+` ORDER BY Id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -85,10 +103,14 @@ FROM dbo.CongViec WHERE NgayBaoCao >= ? AND NgayBaoCao <= ? ORDER BY Id DESC`, w
 	out := []models.CongViec{}
 	for rows.Next() {
 		var c models.CongViec
+		var manpowerJSON, equipmentJSON string
 		if err := rows.Scan(&c.Id, &c.TT, &c.ThietBi, &c.DM, &c.NoiDung, &c.KeHoach, &c.TienDo,
-			&c.HomNay, &c.NgayMai, &c.DeXuat, &c.LuuY, &c.NgayBaoCao, &c.CreatedBy, &c.TrangThai); err != nil {
+			&c.HomNay, &c.NgayMai, &c.DeXuat, &c.LuuY, &c.NgayBaoCao, &c.CreatedBy, &c.TrangThai,
+			&manpowerJSON, &equipmentJSON); err != nil {
 			return nil, err
 		}
+		c.Manpower = DecodeManpower(manpowerJSON)
+		c.Equipment = DecodeEquipment(equipmentJSON)
 		out = append(out, c)
 	}
 	for i := range out {

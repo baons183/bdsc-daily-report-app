@@ -11,7 +11,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -84,7 +86,49 @@ func postJSON(flowURL string, v interface{}) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("Flow tra ve loi, status %d", resp.StatusCode)
+		// Power Automate explains itself in the body (e.g. code
+		// "WorkflowTriggerIsNotEnabled" = the Flow is turned off) — pass
+		// that on instead of a bare status code.
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		var pa struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(detail, &pa) == nil && pa.Error.Code != "" {
+			hint := ""
+			if pa.Error.Code == "WorkflowTriggerIsNotEnabled" {
+				hint = " (Flow dang TAT - vao Power Automate bam Turn on)"
+			}
+			return fmt.Errorf("Flow tra ve loi, status %d: %s%s - %s", resp.StatusCode, pa.Error.Code, hint, pa.Error.Message)
+		}
+		return fmt.Errorf("Flow tra ve loi, status %d: %s", resp.StatusCode, strings.TrimSpace(string(detail)))
 	}
 	return nil
+}
+
+type workItemPayload struct {
+	To            string `json:"to"`
+	CC            string `json:"cc,omitempty"` // omitted when empty - an empty CC string fails Outlook's Send an email
+	Subject       string `json:"subject"`
+	ReportDate    string `json:"report_date"`
+	EmailBodyHTML string `json:"email_body_html"`
+}
+
+// SendWorkItemReport emails one Công việc's own daily report through the
+// EMAIL_FLOW_WORKITEM_URL Flow. Unlike the daily report Flow, recipients
+// come from the app (to / cc: ";"-separated addresses typed in at send
+// time), so the Flow's "Send an email" action must use the to, cc and
+// subject fields of this payload. Unlike the other senders, a blank flowURL
+// is an error here: the user explicitly asked to send and must be told.
+func SendWorkItemReport(flowURL, to, cc, subject string, reportDate time.Time, emailBodyHTML string) error {
+	if flowURL == "" {
+		return fmt.Errorf("chua cau hinh EMAIL_FLOW_WORKITEM_URL trong .env")
+	}
+	return postJSON(flowURL, workItemPayload{
+		To: to, CC: cc, Subject: subject,
+		ReportDate:    reportDate.Format("02/01/2006"),
+		EmailBodyHTML: emailBodyHTML,
+	})
 }
