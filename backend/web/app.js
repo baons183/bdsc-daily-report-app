@@ -1401,7 +1401,15 @@ async function loadAdminPanel() {
 let USERS_CACHE = [];
 async function loadUsersList() {
   USERS_CACHE = (await api("/api/users")) || [];
+  document.getElementById("usersCount").textContent = `(${USERS_CACHE.length} người)`;
   renderUsersList();
+}
+// Danh sách user mặc định ẩn (dài, chiếm chỗ) - bấm Hiện/Ẩn để mở/đóng.
+function toggleUsersList() {
+  const box = document.getElementById("usersBox");
+  box.hidden = !box.hidden;
+  document.getElementById("usersToggleBtn").textContent = box.hidden ? "Hiện" : "Ẩn";
+  if (!box.hidden) document.getElementById("userSearch").focus();
 }
 // Lọc client-side theo mã NV/họ tên/quyền — danh sách user hiếm khi lớn tới
 // mức cần gọi lại API mỗi lần gõ, nên lọc thẳng trên USERS_CACHE đã tải.

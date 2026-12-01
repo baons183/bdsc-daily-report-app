@@ -301,9 +301,12 @@
         <div class="full"><button class="btn" type="submit">Cấp quyền</button></div>
       </form>
 
-      <h3>Danh sách user</h3>
-      <div style="margin-bottom:8px"><input id="userSearch" placeholder="Tìm theo mã NV, họ tên, quyền..." oninput="renderUsersList()" style="width:320px; padding:6px; border:1px solid #ccc; border-radius:4px;"></div>
-      <div style="overflow-x:auto"><table id="table-users"></table></div>
+      <h3 style="display:flex; align-items:center; gap:10px">Danh sách user <span id="usersCount" style="font-weight:normal; color:#666; font-size:14px"></span>
+        <button class="btn" type="button" id="usersToggleBtn" style="margin-top:0; padding:4px 12px; font-size:13px" onclick="toggleUsersList()">Hiện</button></h3>
+      <div id="usersBox" hidden>
+        <div style="margin-bottom:8px"><input id="userSearch" placeholder="Tìm theo mã NV, họ tên, quyền..." oninput="renderUsersList()" style="width:320px; padding:6px; border:1px solid #ccc; border-radius:4px;"></div>
+        <div style="overflow-x:auto"><table id="table-users"></table></div>
+      </div>
 
       <div id="editUserModal" class="modal-overlay" hidden>
         <div class="modal-box">
