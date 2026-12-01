@@ -322,6 +322,16 @@ ALTER TABLE dbo.CongViec ADD ManpowerJson NVARCHAR(MAX) NULL;
 IF COL_LENGTH('dbo.CongViec', 'EquipmentJson') IS NULL
 ALTER TABLE dbo.CongViec ADD EquipmentJson NVARCHAR(MAX) NULL;
 
+-- "Công việc đã thực hiện" / "tiếp theo" as sub-tasks grouped by equipment
+-- tag (JSON, see models.TaskGroup); HomNay / NgayMai stay as free notes.
+IF COL_LENGTH('dbo.CongViec', 'DoneJson') IS NULL
+ALTER TABLE dbo.CongViec ADD DoneJson NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.CongViec', 'NextJson') IS NULL
+ALTER TABLE dbo.CongViec ADD NextJson NVARCHAR(MAX) NULL;
+-- Optional caption per photo.
+IF COL_LENGTH('dbo.CongViecAttachments', 'MoTa') IS NULL
+ALTER TABLE dbo.CongViecAttachments ADD MoTa NVARCHAR(500) NULL;
+
 -- Last To / CC used for a Công việc's own report ("Gửi báo cáo"), per
 -- Thiết bị (ThietBiKey = lower-cased, trimmed) so the next day's row of the
 -- same work item is pre-filled too. Updated only after a successful send.

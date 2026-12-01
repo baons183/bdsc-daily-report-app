@@ -71,6 +71,7 @@ func main() {
 	mux.Handle("GET /api/congviec", authMw(http.HandlerFunc(env.ListCongViec)))
 	mux.Handle("GET /api/congviec/yesterday", authMw(http.HandlerFunc(env.ListCongViecYesterday)))
 	mux.Handle("GET /api/congviec/{id}/report-preview", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.PreviewCongViecReport))))
+	mux.Handle("PUT /api/congviec/{id}/attachments/{attId}", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.UpdateCongViecAttachmentCaption))))
 	mux.Handle("GET /api/congviec/{id}/report-pdf", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.CongViecReportPDF))))
 	mux.Handle("POST /api/congviec/{id}/send-report", authMw(http.HandlerFunc(auth.RequireEditRole("CongViec", env.SendCongViecReport))))
 	mux.Handle("GET /api/congviec/resource-suggestions", authMw(http.HandlerFunc(env.CongViecResourceSuggestions)))

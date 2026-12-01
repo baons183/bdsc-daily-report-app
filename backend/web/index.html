@@ -53,6 +53,19 @@
   .res-table button { background: none; border: none; color: #c0392b; font-size: 16px; cursor: pointer; }
   .btn.res-add { margin-top: 6px; padding: 4px 10px; font-size: 12px; }
   .res-total { margin-top: 6px; font-weight: bold; font-size: 13px; }
+  .task-group { border: 1px dashed #c8d1da; border-radius: 4px; padding: 6px 8px; margin-bottom: 8px; background: #fafcfe; }
+  .task-group-head { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+  .task-group-head input { flex: 1; font-weight: bold; }
+  .task-group-head button, .task-del { background: none; border: none; color: #c0392b; font-size: 16px; cursor: pointer; }
+  .task-table td.task-no { width: 28px; text-align: center; color: #555; }
+  .task-table input.task-h, .task-table input.task-pct { width: 80px; }
+  label.task-note { display: block; margin-top: 6px; font-size: 13px; color: #444; }
+  label.task-note textarea { width: 100%; box-sizing: border-box; }
+  .photo-cap { display: inline-block; vertical-align: top; width: 160px; margin: 4px 8px 4px 0; }
+  .photo-cap img { width: 160px; height: 110px; object-fit: cover; border-radius: 4px; border: 1px solid #ccc; display: block; }
+  .photo-cap input { width: 100%; box-sizing: border-box; margin-top: 3px; font-size: 12px; }
+  .edit-photo input.cap-edit { display: block; width: 96px; box-sizing: border-box; margin-top: 3px; font-size: 11px; }
+  .img-caption { font-weight: bold; margin-bottom: 4px; }
   #bootScreen, #noRoleScreen { display: flex; height: 100vh; align-items: center; justify-content: center; }
   #loginBox { background: #fff; padding: 30px; border-radius: 8px; width: 320px; box-shadow: 0 2px 8px rgba(0,0,0,.15); text-align: center; }
   .thumb { width: 60px; height: 45px; object-fit: cover; border-radius: 3px; margin: 2px; }
@@ -169,8 +182,18 @@
         <label class="half newrow">Nội dung công việc<textarea name="noiDung"></textarea></label>
         <label>Kế hoạch<input name="keHoach"></label>
         <label>Tiến độ (%)<input name="tienDo" type="number" step="any" value="0"></label>
-        <label class="half newrow">Công việc đã thực hiện<textarea name="homNay"></textarea></label>
-        <label class="half">Công việc tiếp theo<textarea name="ngayMai"></textarea></label>
+        <div class="full res-box newrow">
+          <div class="res-title">Công việc đã thực hiện</div>
+          <div id="cv-done" class="task-groups"></div>
+          <button type="button" class="btn res-add" onclick="addTaskGroup('done')">+ Thêm nhóm thiết bị</button>
+          <label class="task-note">Ghi chú thêm<textarea name="homNay" rows="2"></textarea></label>
+        </div>
+        <div class="full res-box">
+          <div class="res-title">Công việc tiếp theo</div>
+          <div id="cv-next" class="task-groups"></div>
+          <button type="button" class="btn res-add" onclick="addTaskGroup('next')">+ Thêm nhóm thiết bị</button>
+          <label class="task-note">Ghi chú thêm<textarea name="ngayMai" rows="2"></textarea></label>
+        </div>
         <div class="half newrow res-box">
           <div class="res-title">Manpower</div>
           <table class="res-table" id="cv-manpower"><thead><tr><th>Đơn vị</th><th>Số người</th><th>Số giờ</th><th>Giờ công</th><th></th></tr></thead><tbody></tbody></table>
@@ -192,7 +215,8 @@
           <option value="in_progress" selected>Đang thực hiện</option>
           <option value="done">Hoàn thành</option>
         </select></label>
-        <label class="full">Hình ảnh<input name="photos" type="file" multiple accept="image/*"></label>
+        <label class="full">Hình ảnh<input name="photos" type="file" multiple accept="image/*" onchange="renderNewPhotoCaptions(this)"></label>
+        <div class="full" id="cv-new-photos" hidden></div>
         <div class="full" id="congviec-edit-photos" hidden></div>
         <div class="full"><button class="btn" type="submit">Thêm dòng</button></div>
       </form>

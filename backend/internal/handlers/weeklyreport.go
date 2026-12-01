@@ -136,7 +136,7 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 		// Đã sort tăng dần nên bản ghi sau luôn mới hơn hoặc bằng bản trước.
 		latestByKey[key] = c
 		rowsByKey[key] = append(rowsByKey[key], c)
-		if txt := strings.TrimSpace(c.HomNay); txt != "" {
+		if txt := strings.TrimSpace(c.DoneText); txt != "" {
 			homNayParts[key] = append(homNayParts[key], "**"+c.NgayBaoCao.Format("02/01")+"**: "+txt)
 		}
 	}
@@ -145,7 +145,7 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 		c := latestByKey[key]
 		// Chỉ có 1 ngày thì giữ nguyên nội dung gốc, không thêm tiền tố ngày. Sửa lại luôn thêm ngày
 		if parts := homNayParts[key]; len(parts) > 0 {
-			c.HomNay = strings.Join(parts, "\n\n")
+			c.DoneText = strings.Join(parts, "\n\n")
 		}
 		// Nguồn lực: tổng giờ công / giờ máy của thiết bị này cả khoảng
 		// ngày đã chọn, không phải chỉ của ngày mới nhất.
@@ -164,7 +164,7 @@ func (e *Env) GetWeeklyReport(w http.ResponseWriter, r *http.Request) {
 	images := []reportImage{}
 	for _, c := range congviecAll {
 		for _, a := range c.Attachments {
-			images = append(images, reportImage{ThietBi: c.ThietBi, FilePath: a.FilePath})
+			images = append(images, reportImage{ThietBi: c.ThietBi, FilePath: a.FilePath, MoTa: a.MoTa})
 		}
 	}
 

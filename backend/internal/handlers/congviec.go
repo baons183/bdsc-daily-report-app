@@ -56,7 +56,7 @@ func (e *Env) ListCongViecYesterday(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *Env) loadAttachments(r *http.Request, congViecId int) []models.Attachment {
-	rows, err := e.DB.QueryContext(r.Context(), `SELECT Id, CongViecId, FileName, FilePath, ISNULL(ContentType,'') FROM dbo.CongViecAttachments WHERE CongViecId = ?`, congViecId)
+	rows, err := e.DB.QueryContext(r.Context(), `SELECT Id, CongViecId, FileName, FilePath, ISNULL(ContentType,''), ISNULL(MoTa,'') FROM dbo.CongViecAttachments WHERE CongViecId = ? ORDER BY Id`, congViecId)
 	if err != nil {
 		return nil
 	}
@@ -64,7 +64,7 @@ func (e *Env) loadAttachments(r *http.Request, congViecId int) []models.Attachme
 	out := []models.Attachment{}
 	for rows.Next() {
 		var a models.Attachment
-		if err := rows.Scan(&a.Id, &a.CongViecId, &a.FileName, &a.FilePath, &a.ContentType); err == nil {
+		if err := rows.Scan(&a.Id, &a.CongViecId, &a.FileName, &a.FilePath, &a.ContentType, &a.MoTa); err == nil {
 			out = append(out, a)
 		}
 	}
@@ -120,14 +120,24 @@ func (e *Env) CreateCongViec(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	tasks, err := parseTasks(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	captions, err := parsePhotoCaptions(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	var newID int64
 	err = tx.QueryRowContext(r.Context(), `
-INSERT INTO dbo.CongViec (TT, ThietBi, DM, NoiDung, KeHoach, TienDo, HomNay, NgayMai, DeXuat, LuuY, NgayBaoCao, CreatedBy, TrangThai, ManpowerJson, EquipmentJson)
+INSERT INTO dbo.CongViec (TT, ThietBi, DM, NoiDung, KeHoach, TienDo, HomNay, NgayMai, DeXuat, LuuY, NgayBaoCao, CreatedBy, TrangThai, ManpowerJson, EquipmentJson, DoneJson, NextJson)
 OUTPUT CAST(INSERTED.Id AS BIGINT)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tt, thietBi, r.FormValue("dm"), r.FormValue("noiDung"), r.FormValue("keHoach"), tienDo,
 		r.FormValue("homNay"), r.FormValue("ngayMai"), r.FormValue("deXuat"), r.FormValue("luuY"), now, createdBy, trangThai,
-		res.manpowerJSON, res.equipmentJSON).Scan(&newID)
+		res.manpowerJSON, res.equipmentJSON, tasks.doneJSON, tasks.nextJSON).Scan(&newID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -135,7 +145,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 
 	// Save uploaded photos to disk and record them, still inside the same
 	// transaction so a mid-upload failure rolls back the CongViec row too.
-	if err := saveCongViecPhotos(r.Context(), tx, e.UploadsDir, newID, r.MultipartForm.File["photos"]); err != nil {
+	if err := saveCongViecPhotos(r.Context(), tx, e.UploadsDir, newID, r.MultipartForm.File["photos"], captions); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -149,8 +159,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		Id: int(newID), TT: tt, ThietBi: thietBi, DM: r.FormValue("dm"), NoiDung: r.FormValue("noiDung"),
 		KeHoach: r.FormValue("keHoach"), TienDo: tienDo, HomNay: r.FormValue("homNay"), NgayMai: r.FormValue("ngayMai"),
 		DeXuat: r.FormValue("deXuat"), LuuY: r.FormValue("luuY"), NgayBaoCao: now, CreatedBy: createdBy, TrangThai: trangThai,
-		Manpower: res.manpower, Equipment: res.equipment,
+		Manpower: res.manpower, Equipment: res.equipment, Done: tasks.done, Next: tasks.next,
 	}
+	report.FillTaskTexts(&out)
 	out.Attachments = e.loadAttachments(r, out.Id)
 	writeJSON(w, 201, out)
 }
@@ -193,7 +204,8 @@ func (e *Env) DeleteCongViec(w http.ResponseWriter, r *http.Request) {
 // saveCongViecPhotos writes each uploaded file to uploads/congviec/<id>/ and
 // records it in CongViecAttachments, inside the given transaction — shared
 // by Create (new row) and Update (appending more photos to an existing row).
-func saveCongViecPhotos(ctx context.Context, tx *sql.Tx, uploadsDir string, congViecId int64, files []*multipart.FileHeader) error {
+// captions[i] (may be shorter than files) is the caption of files[i].
+func saveCongViecPhotos(ctx context.Context, tx *sql.Tx, uploadsDir string, congViecId int64, files []*multipart.FileHeader, captions []string) error {
 	if len(files) == 0 {
 		return nil
 	}
@@ -201,7 +213,11 @@ func saveCongViecPhotos(ctx context.Context, tx *sql.Tx, uploadsDir string, cong
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	for _, fh := range files {
+	for i, fh := range files {
+		caption := sql.NullString{}
+		if i < len(captions) && captions[i] != "" {
+			caption = sql.NullString{String: captions[i], Valid: true}
+		}
 		src, err := fh.Open()
 		if err != nil {
 			return err
@@ -220,8 +236,8 @@ func saveCongViecPhotos(ctx context.Context, tx *sql.Tx, uploadsDir string, cong
 		relPath := filepath.ToSlash(filepath.Join("congviec", strconv.FormatInt(congViecId, 10), diskName))
 		contentType := fh.Header.Get("Content-Type")
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO dbo.CongViecAttachments (CongViecId, FileName, FilePath, ContentType) VALUES (?, ?, ?, ?)`,
-			congViecId, fh.Filename, relPath, contentType); err != nil {
+INSERT INTO dbo.CongViecAttachments (CongViecId, FileName, FilePath, ContentType, MoTa) VALUES (?, ?, ?, ?, ?)`,
+			congViecId, fh.Filename, relPath, contentType, caption); err != nil {
 			return err
 		}
 	}
@@ -359,6 +375,16 @@ func (e *Env) UpdateCongViec(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	tasks, err := parseTasks(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	captions, err := parsePhotoCaptions(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	if _, err := tx.ExecContext(r.Context(), `
 UPDATE dbo.CongViec SET ThietBi=?, DM=?, NoiDung=?, KeHoach=?, TienDo=?, HomNay=?, NgayMai=?, DeXuat=?, LuuY=?, TrangThai=?
 WHERE Id=?`,
@@ -376,12 +402,19 @@ WHERE Id=?`,
 			return
 		}
 	}
+	if tasks.present { // same rule for the sub-task tables
+		if _, err := tx.ExecContext(r.Context(), `UPDATE dbo.CongViec SET DoneJson=?, NextJson=? WHERE Id=?`,
+			tasks.doneJSON, tasks.nextJSON, id); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
 
 	files := []*multipart.FileHeader{}
 	if r.MultipartForm != nil {
 		files = r.MultipartForm.File["photos"]
 	}
-	if err := saveCongViecPhotos(r.Context(), tx, e.UploadsDir, int64(id), files); err != nil {
+	if err := saveCongViecPhotos(r.Context(), tx, e.UploadsDir, int64(id), files, captions); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}

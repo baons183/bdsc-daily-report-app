@@ -172,7 +172,7 @@ func emailCongViecSection(b *strings.Builder, rows []models.CongViec) {
 	b.WriteString(`<tr style="background:#e0e0e0;"><th>TT</th><th>Thiết bị</th><th>DM</th><th>Nội dung</th><th>Kế hoạch</th><th>Tiến độ (%)</th><th>Công việc đã thực hiện</th><th>Công việc tiếp theo</th><th>Nguồn lực</th></tr>`)
 	for _, c := range rows {
 		fmt.Fprintf(b, `<tr><td style="text-align:center;">%d</td><td>%s</td><td style="text-align:center;">%s</td><td>%s</td><td>%s</td><td style="text-align:center;">%s</td><td>%s</td><td>%s</td><td>%s</td></tr>`,
-			c.TT, htmlText(c.ThietBi), htmlText(c.DM), htmlText(c.NoiDung), htmlText(c.KeHoach), fmtFloatOrZero(c.TienDo), htmlText(c.HomNay), htmlText(c.NgayMai), htmlText(ResourceText(c)))
+			c.TT, htmlText(c.ThietBi), htmlText(c.DM), htmlText(c.NoiDung), htmlText(c.KeHoach), fmtFloatOrZero(c.TienDo), htmlText(c.DoneText), htmlText(c.NextText), htmlText(ResourceText(c)))
 	}
 	if total := ResourceTotalsText(rows); total != "" {
 		fmt.Fprintf(b, `<tr><td colspan="9" style="text-align:right;font-weight:bold;">%s</td></tr>`, html.EscapeString(total))
@@ -198,6 +198,7 @@ func emailImagesSection(b *strings.Builder, data BuildInput) {
 	type photo struct {
 		path    string
 		thietBi string
+		caption string
 	}
 	var photos []photo
 	for _, c := range data.CongViec {
@@ -206,7 +207,7 @@ func emailImagesSection(b *strings.Builder, data BuildInput) {
 			if _, err := os.Stat(full); err != nil {
 				continue
 			}
-			photos = append(photos, photo{path: full, thietBi: c.ThietBi})
+			photos = append(photos, photo{path: full, thietBi: c.ThietBi, caption: strings.TrimSpace(a.MoTa)})
 		}
 	}
 	emailHeading(b, "7. MỘT SỐ HÌNH ẢNH THỰC HIỆN CÔNG VIỆC TẠI HIỆN TRƯỜNG")
@@ -245,8 +246,12 @@ func emailImagesSection(b *strings.Builder, data BuildInput) {
 				if imgType == "PNG" {
 					mime = "image/png"
 				}
-				fmt.Fprintf(b, `<td style="text-align:center;"><img src="data:%s;base64,%s" style="max-width:350px;max-height:260px;"></td>`,
-					mime, base64.StdEncoding.EncodeToString(imgData))
+				caption := ""
+				if p.caption != "" {
+					caption = `<div style="font-weight:bold;margin-bottom:4px;">` + htmlText(p.caption) + `</div>`
+				}
+				fmt.Fprintf(b, `<td style="text-align:center;">%s<img src="data:%s;base64,%s" style="max-width:350px;max-height:260px;"></td>`,
+					caption, mime, base64.StdEncoding.EncodeToString(imgData))
 			}
 			b.WriteString(`</tr>`)
 		}

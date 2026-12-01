@@ -35,7 +35,7 @@ func main() {
 		},
 		CongViec: []models.CongViec{
 			{TT: 1, ThietBi: "Tháp T-301", DM: "STA", NoiDung: "Vệ sinh, kiểm tra ăn mòn bên trong tháp", KeHoach: "Hoàn thành 25/09", TienDo: &tienDo, HomNay: "Vệ sinh xong ngăn 1-5", NgayMai: "Tiếp tục ngăn 6-10", DeXuat: "N/A", LuuY: "Cẩn thận không gian hạn chế",
-				Attachments: []models.Attachment{{FilePath: "congviec/1/anh1.jpg"}},
+				Attachments: []models.Attachment{{FilePath: "congviec/1/anh1.jpg", MoTa: "Khớp nối phía NDE sau khi tháo, kiểm tra độ đồng tâm"}},
 				Manpower:    []models.ManpowerItem{{DonVi: "BSR", SoNguoi: 3, SoGio: 6}, {DonVi: "PTSC", SoNguoi: 2, SoGio: 6}},
 				Equipment:   []models.EquipmentItem{{TenThietBi: "Mobile crane", SoLuong: 1, SoGio: 0}, {TenThietBi: "Boom truck", SoLuong: 1, SoGio: 2.5}},
 			},

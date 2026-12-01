@@ -117,9 +117,9 @@ func RenderWorkItemPDF(w io.Writer, c models.CongViec, reportDate time.Time, upl
 
 	// 3-6. Free text, same order as the entry form and the email
 	b.heading("3. CÔNG VIỆC ĐÃ THỰC HIỆN")
-	b.textBox(c.HomNay, "(Không có dữ liệu)")
+	b.pdfTaskSection(c.Done, c.HomNay, true, "(Không có dữ liệu)")
 	b.heading("4. CÔNG VIỆC TIẾP THEO")
-	b.textBox(c.NgayMai, "(Không có dữ liệu)")
+	b.pdfTaskSection(c.Next, c.NgayMai, false, "(Không có dữ liệu)")
 	b.heading("5. VẤN ĐỀ KỸ THUẬT / LƯU Ý")
 	b.textBox(c.LuuY, "Không có.")
 	b.heading("6. ĐỀ XUẤT")
@@ -213,7 +213,7 @@ func (b *builder) labelValueTable(rows [][2]string) {
 	valW := usableWidth - labelW
 	pdf.SetFont("Times", "", 10)
 	for _, r := range rows {
-		lines := wrapText(pdf, r[1], valW-2-2*pdf.GetCellMargin())
+		lines := wrapText(pdf, strings.TrimSpace(r[1]), valW-2-2*pdf.GetCellMargin())
 		h := float64(len(lines))*4.6 + 2
 		if h < 7 {
 			h = 7

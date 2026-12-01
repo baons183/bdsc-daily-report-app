@@ -269,7 +269,12 @@ function exitEditMode(form) {
   if (cancelBtn) cancelBtn.hidden = true;
   const photos = form.querySelector("#congviec-edit-photos");
   if (photos) { photos.hidden = true; photos.innerHTML = ""; }
-  if (form.id === "form-congviec") setCongViecResources([], []);
+  if (form.id === "form-congviec") {
+    setCongViecResources([], []);
+    setTaskGroups("done", []);
+    setTaskGroups("next", []);
+    clearNewPhotoCaptions();
+  }
 }
 
 // ---- Bộ lọc danh sách Sự cố / Giám sát / Công việc ----
@@ -469,8 +474,8 @@ function renderCongViecToday() {
       <th>Công việc đã thực hiện</th><th>Công việc tiếp theo</th><th>Nguồn lực</th><th>Đề xuất</th><th>Vấn đề kỹ thuật / Lưu ý</th><th>Trạng thái</th><th>Ảnh</th><th></th></tr>` +
     filterListRows("congviec").map(r => `<tr>
       <td>${r.tt}</td>${ranged ? `<td>${r.reportDate ? fmtDMY(r.reportDate) : ""}</td>` : ""}<td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td>${r.tienDo ?? 0}</td>
-      <td>${esc(r.homNay)}</td><td>${esc(r.ngayMai)}</td><td style="white-space:nowrap">${resourceHtml(r)}</td><td>${esc(r.deXuat)}</td><td>${esc(r.luuY)}</td><td>${listTrangThaiSelect("congviec", r)}</td>
-      <td>${(r.attachments||[]).map(a => `<img class="thumb" src="/uploads/${a.filePath}">`).join("")}</td>
+      <td>${multiline(r.doneText ?? r.homNay)}</td><td>${multiline(r.nextText ?? r.ngayMai)}</td><td style="white-space:nowrap">${resourceHtml(r)}</td><td>${esc(r.deXuat)}</td><td>${esc(r.luuY)}</td><td>${listTrangThaiSelect("congviec", r)}</td>
+      <td>${(r.attachments||[]).map(a => `<img class="thumb" src="/uploads/${a.filePath}" title="${esc(a.moTa || "")}">`).join("")}</td>
       <td style="white-space:nowrap">${actionButtons("CongViec", r)}${canEdit(r.createdBy) ? `<div style="margin-top:4px"><button class="btn" style="margin-top:0;background:#1e8449" onclick="openCongViecReport(${r.id})">Gửi báo cáo</button></div>` : ""}</td>
     </tr>`).join("");
 }
@@ -589,7 +594,7 @@ async function loadCongViecYesterday() {
       ? '<tr><td colspan="8" style="text-align:center;color:#888">Không có dữ liệu hôm qua</td></tr>'
       : rows.map(r => `<tr>
           <td>${esc(r.thietBi)}</td><td>${esc(r.dm)}</td><td>${esc(r.noiDung)}</td><td>${esc(r.keHoach)}</td><td>${r.tienDo ?? 0}</td>
-          <td>${esc(r.homNay)}</td><td>${esc(r.ngayMai)}</td>
+          <td>${multiline(r.doneText ?? r.homNay)}</td><td>${multiline(r.nextText ?? r.ngayMai)}</td>
           <td><button class="btn" style="margin-top:0" onclick="reuseCongViecYesterday(${r.id})">Dùng cho báo cáo hôm nay</button></td>
         </tr>`).join(""));
 }
@@ -605,6 +610,10 @@ function reuseCongViecYesterday(id) {
   // Đội làm thường giữ nguyên qua nhiều ngày - chép luôn Nguồn lực, người
   // dùng chỉ cần sửa lại số giờ.
   setCongViecResources(r.manpower, r.equipment);
+  // Việc con: chép nguyên nhóm + nội dung + % (tiếp tục từ hôm qua), số giờ
+  // đã làm để trống cho nhập lại của hôm nay.
+  setTaskGroups("done", (r.done || []).map(g => ({ nhom: g.nhom, items: g.items.map(it => ({ ...it, soGio: null })) })));
+  setTaskGroups("next", r.next || []);
   form.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 // ---- Nguồn lực của dòng Công việc: Manpower + Heavy equipment ----
@@ -713,6 +722,8 @@ function editCongViec(id) {
     homNay: r.homNay, ngayMai: r.ngayMai, deXuat: r.deXuat, luuY: r.luuY, trangThai: r.trangThai,
   });
   setCongViecResources(r.manpower, r.equipment);
+  setTaskGroups("done", r.done || []);
+  setTaskGroups("next", r.next || []);
   renderCongViecEditPhotos(id);
 }
 // Ảnh hiện có của dòng đang sửa, mỗi ảnh có nút ✕ xoá ngay (gọi API luôn,
@@ -727,7 +738,109 @@ function renderCongViecEditPhotos(id) {
     ? '<span style="color:#888">Dòng này chưa có ảnh.</span>'
     : `<div style="margin-bottom:4px">Ảnh hiện có (bấm ✕ để xoá ảnh; ảnh chọn thêm ở trên sẽ được thêm vào khi bấm Cập nhật):</div>` +
       atts.map(a => `<span class="edit-photo"><a href="/uploads/${esc(a.filePath)}" target="_blank"><img src="/uploads/${esc(a.filePath)}" title="${esc(a.fileName)}"></a>` +
-        `<button type="button" title="Xoá ảnh này" onclick="deleteCongViecPhoto(${id}, ${a.id})">✕</button></span>`).join("");
+        `<button type="button" title="Xoá ảnh này" onclick="deleteCongViecPhoto(${id}, ${a.id})">✕</button>` +
+        `<input class="cap-edit" placeholder="Mô tả ảnh" maxlength="500" value="${esc(a.moTa || "")}" onchange="saveCongViecPhotoCaption(${id}, ${a.id}, this)"></span>`).join("");
+}
+// Sửa mô tả 1 ảnh đã có - lưu ngay khi rời ô (không đợi bấm Cập nhật).
+async function saveCongViecPhotoCaption(id, attId, input) {
+  input.disabled = true;
+  try {
+    const remaining = await api(`/api/congviec/${id}/attachments/${attId}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ moTa: input.value }),
+    });
+    if (ROWS_CACHE.congviec[id]) ROWS_CACHE.congviec[id].attachments = remaining || [];
+    input.style.borderColor = "#1e8449";
+  } catch (e) {
+    alert("Không lưu được mô tả ảnh: " + e.message);
+  } finally {
+    input.disabled = false;
+  }
+}
+// Ảnh vừa chọn (chưa upload): hiện thumbnail + ô mô tả cho từng ảnh, gửi
+// kèm theo đúng thứ tự file khi bấm Thêm dòng / Cập nhật.
+function renderNewPhotoCaptions(input) {
+  const box = document.getElementById("cv-new-photos");
+  box.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));
+  const files = [...(input.files || [])];
+  box.hidden = files.length === 0;
+  box.innerHTML = files.map((f, i) =>
+    `<span class="photo-cap"><img src="${URL.createObjectURL(f)}" title="${esc(f.name)}"><input class="new-cap" data-i="${i}" placeholder="Mô tả ảnh (không bắt buộc)" maxlength="500"></span>`).join("");
+}
+function clearNewPhotoCaptions() {
+  const box = document.getElementById("cv-new-photos");
+  box.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));
+  box.innerHTML = ""; box.hidden = true;
+}
+
+// ---- Việc con: "Công việc đã thực hiện" / "tiếp theo" theo nhóm thiết bị ----
+// Mỗi nhóm = 1 mã thiết bị (vd P-1519B) + các việc con (nội dung, số giờ,
+// % hoàn thành - "tiếp theo" thì chỉ có số giờ dự kiến). Các ô không có
+// name= nên FormData không lấy; lúc gửi được gom thành JSON "done"/"next".
+function taskItemRowHtml(kind, it) {
+  const pct = kind === "done"
+    ? `<td><input class="task-pct" type="number" min="0" max="100" step="any" value="${esc(it?.phanTram ?? "")}" placeholder="%"></td>` : "";
+  return `<td class="task-no"></td>
+    <td><input class="task-nd" value="${esc(it?.noiDung ?? "")}" placeholder="Nội dung công việc"></td>
+    <td><input class="task-h" type="number" min="0" max="24" step="any" value="${esc(it?.soGio ?? "")}" placeholder="giờ"></td>
+    ${pct}<td><button type="button" class="task-del" title="Xoá việc này" onclick="this.closest('tr').remove(); renumberTasks()">✕</button></td>`;
+}
+function addTaskItem(groupEl, kind, it) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = taskItemRowHtml(kind, it);
+  groupEl.querySelector("tbody").appendChild(tr);
+  renumberTasks();
+  if (!it) tr.querySelector(".task-nd").focus();
+}
+function addTaskGroup(kind, g) {
+  const box = document.getElementById(kind === "done" ? "cv-done" : "cv-next");
+  const div = document.createElement("div");
+  div.className = "task-group";
+  const pctHead = kind === "done" ? "<th>% hoàn thành</th>" : "";
+  const hHead = kind === "done" ? "Thời lượng (giờ)" : "Thời lượng dự kiến (giờ)";
+  // Nhóm đầu tiên mặc định lấy mã Thiết bị của dòng (sửa được).
+  const defName = g ? (g.nhom || "") : (box.children.length === 0 ? (document.querySelector('#form-congviec [name="thietBi"]').value || "") : "");
+  div.innerHTML = `<div class="task-group-head"><input class="task-nhom" placeholder="Nhóm thiết bị (vd P-1519B) - để trống nếu chỉ 1 thiết bị" value="${esc(defName)}">
+      <button type="button" title="Xoá cả nhóm" onclick="if (confirm('Xoá cả nhóm này?')) { this.closest('.task-group').remove(); }">✕</button></div>
+    <table class="res-table task-table"><thead><tr><th>TT</th><th>Công việc</th><th>${hHead}</th>${pctHead}<th></th></tr></thead><tbody></tbody></table>
+    <button type="button" class="btn res-add" onclick="addTaskItem(this.closest('.task-group'), '${kind}')">+ Thêm việc</button>`;
+  box.appendChild(div);
+  const items = g ? (g.items || []) : [];
+  if (items.length === 0) addTaskItem(div, kind);
+  else items.forEach(it => addTaskItem(div, kind, it));
+}
+function renumberTasks() {
+  document.querySelectorAll("#cv-done .task-group, #cv-next .task-group").forEach(gr =>
+    gr.querySelectorAll("tbody tr").forEach((tr, i) => { tr.querySelector(".task-no").textContent = i + 1; }));
+}
+function setTaskGroups(kind, groups) {
+  document.getElementById(kind === "done" ? "cv-done" : "cv-next").innerHTML = "";
+  (groups || []).forEach(g => addTaskGroup(kind, g));
+}
+function numOrNullInput(el) {
+  if (!el || el.value.trim() === "") return null;
+  return Number(el.value);
+}
+function getTaskGroups(kind) {
+  const label = kind === "done" ? "Công việc đã thực hiện" : "Công việc tiếp theo";
+  const out = [];
+  document.querySelectorAll(`#${kind === "done" ? "cv-done" : "cv-next"} .task-group`).forEach(gr => {
+    const nhom = gr.querySelector(".task-nhom").value.trim();
+    const items = [];
+    gr.querySelectorAll("tbody tr").forEach(tr => {
+      const noiDung = tr.querySelector(".task-nd").value.trim();
+      const soGio = numOrNullInput(tr.querySelector(".task-h"));
+      const phanTram = numOrNullInput(tr.querySelector(".task-pct"));
+      if (!noiDung && soGio === null && phanTram === null) return;
+      if (!noiDung) throw new Error(`${label}${nhom ? " - " + nhom : ""}: có dòng chưa nhập nội dung công việc.`);
+      if (soGio !== null && (soGio < 0 || soGio > 24)) throw new Error(`${label}: "${noiDung}" - thời lượng phải từ 0 đến 24 giờ.`);
+      if (phanTram !== null && (phanTram < 0 || phanTram > 100)) throw new Error(`${label}: "${noiDung}" - % hoàn thành phải từ 0 đến 100.`);
+      const it = { noiDung, soGio };
+      if (kind === "done") it.phanTram = phanTram;
+      items.push(it);
+    });
+    if (items.length) out.push({ nhom, items });
+  });
+  return out;
 }
 async function deleteCongViecPhoto(id, attId) {
   if (!confirm("Xoá ảnh này?")) return;
@@ -748,18 +861,33 @@ document.getElementById("form-congviec").addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.target;
   const fd = new FormData(form);
-  let res;
-  try { res = getCongViecResources(); } catch (err) { alert(err.message); return; }
+  let res, done, next;
+  try {
+    res = getCongViecResources();
+    done = getTaskGroups("done");
+    next = getTaskGroups("next");
+  } catch (err) { alert(err.message); return; }
   fd.set("manpower", JSON.stringify(res.manpower));
   fd.set("equipment", JSON.stringify(res.equipment));
+  fd.set("done", JSON.stringify(done));
+  fd.set("next", JSON.stringify(next));
+  fd.set("photoCaptions", JSON.stringify([...document.querySelectorAll("#cv-new-photos .new-cap")].map(i => i.value.trim())));
   const editId = form.dataset.editId;
-  if (editId) {
-    await api(`/api/congviec/${editId}`, { method: "PUT", body: fd });
-    exitEditMode(form);
-  } else {
-    await api("/api/congviec", { method: "POST", body: fd });
-    form.reset();
-    setCongViecResources([], []);
+  try {
+    if (editId) {
+      await api(`/api/congviec/${editId}`, { method: "PUT", body: fd });
+      exitEditMode(form);
+    } else {
+      await api("/api/congviec", { method: "POST", body: fd });
+      form.reset();
+      setCongViecResources([], []);
+      setTaskGroups("done", []);
+      setTaskGroups("next", []);
+      clearNewPhotoCaptions();
+    }
+  } catch (err) {
+    alert("Không lưu được: " + err.message);
+    return;
   }
   loadCongViec();
 });
@@ -1056,8 +1184,8 @@ function renderWeeklyReport(d) {
   ]);
   const congviecRows = filterByTrangThai(d.congviec || []).map(c => [
   esc(c.tt), esc(c.thietBi), esc(c.dm), esc(c.noiDung), esc(c.keHoach), esc(c.tienDo ?? 0),
-  esc(c.homNay).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>"),
-  esc(c.ngayMai), resourceHtml(c), esc(trangThaiLabel(c.trangThai)),
+  esc(c.doneText ?? c.homNay).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>"),
+  multiline(c.nextText ?? c.ngayMai), resourceHtml(c), esc(trangThaiLabel(c.trangThai)),
 ]);
   const dexuatRows = (d.deXuat || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const luuyRows = (d.luuY || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
@@ -1169,7 +1297,7 @@ function renderImagesTable(images) {
         rows += `<td rowspan="${g.images.length}" style="text-align:center">${gi + 1}</td>`;
         rows += `<td rowspan="${g.images.length}">${esc(g.thietBi)}</td>`;
       }
-      rows += `<td style="text-align:center"><img src="/uploads/${img.filePath}" style="max-width:350px;max-height:260px"></td>`;
+      rows += `<td style="text-align:center">${img.moTa ? `<div class="img-caption">${esc(img.moTa)}</div>` : ""}<img src="/uploads/${img.filePath}" style="max-width:350px;max-height:260px"></td>`;
       rows += "</tr>";
     });
   });
@@ -1236,7 +1364,7 @@ function renderReportView(d) {
     esc(r.tt), esc(r.thietBi), esc(r.vanDe), esc(r.phuongAn), esc(r.donVi),
     r.thoiHan ? `<span style="white-space:nowrap">${esc(r.thoiHan.substring(0, 10))}</span>` : "",
   ]);
-  const congviecRows = (d.congViec || []).map(c => [...[c.tt, c.thietBi, c.dm, c.noiDung, c.keHoach, c.tienDo ?? 0, c.homNay, c.ngayMai].map(esc), resourceHtml(c)]);
+  const congviecRows = (d.congViec || []).map(c => [...[c.tt, c.thietBi, c.dm, c.noiDung, c.keHoach, c.tienDo ?? 0].map(esc), multiline(c.doneText ?? c.homNay), multiline(c.nextText ?? c.ngayMai), resourceHtml(c)]);
   const congviecTotal = resourceTotalText(d.congViec || []);
   const dexuatRows = (d.deXuat || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
   const luuyRows = (d.luuY || []).map(it => [it.tt, it.thietBi, it.note].map(esc));
@@ -1648,6 +1776,8 @@ async function delRow(kind, id) {
   if (kind === "reliability") loadRSMReview();
 }
 
+// Văn bản nhiều dòng (vd việc con "P-1519B:\n1. ...") hiển thị đúng xuống dòng.
+function multiline(s) { return esc(s).replace(/\n/g, "<br>"); }
 function esc(s) {
   if (s == null) return "";
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

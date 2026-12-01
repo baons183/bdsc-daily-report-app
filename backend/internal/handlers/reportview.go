@@ -12,6 +12,7 @@ import (
 type reportImage struct {
 	ThietBi  string `json:"thietBi"`
 	FilePath string `json:"filePath"`
+	MoTa     string `json:"moTa,omitempty"`
 }
 
 type reportViewResponse struct {
@@ -60,7 +61,7 @@ func (e *Env) GetReportView(w http.ResponseWriter, r *http.Request) {
 	images := []reportImage{}
 	for _, c := range data.CongViec {
 		for _, a := range c.Attachments {
-			images = append(images, reportImage{ThietBi: c.ThietBi, FilePath: a.FilePath})
+			images = append(images, reportImage{ThietBi: c.ThietBi, FilePath: a.FilePath, MoTa: a.MoTa})
 		}
 	}
 

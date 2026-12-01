@@ -630,7 +630,7 @@ func (b *builder) sectionCongViec(rows []models.CongViec) {
 	widths := []float64{8, 17, 12, 28, 17, 12, 31, 23, 42}
 	var data [][]string
 	for _, c := range rows {
-		data = append(data, []string{strconv.Itoa(c.TT), c.ThietBi, c.DM, c.NoiDung, c.KeHoach, fmtFloatOrZero(c.TienDo), c.HomNay, c.NgayMai, ResourceText(c)})
+		data = append(data, []string{strconv.Itoa(c.TT), c.ThietBi, c.DM, c.NoiDung, c.KeHoach, fmtFloatOrZero(c.TienDo), c.DoneText, c.NextText, ResourceText(c)})
 	}
 	b.table(headers, widths, data, "Các công việc đang được lập kế hoạch và chuẩn bị nguồn lực.")
 	if total := ResourceTotalsText(rows); total != "" {
@@ -662,7 +662,7 @@ func (b *builder) sectionLuuY(suco []models.SuCo, giamsat []models.GiamSat, cong
 	for _, it := range CombineLuuY(suco, giamsat, congviec) {
 		data = append(data, []string{strconv.Itoa(it.TT), it.ThietBi, it.Note})
 	}
-	b.table(headers, widths, data, "Không có đề xuất")
+	b.table(headers, widths, data, "Các thiết bị hoạt động ổn định.")
 }
 
 // sectionImages renders the same 3-column table (TT | Nội dung | Hình ảnh)
@@ -678,6 +678,7 @@ func (b *builder) sectionImagesTitled(rows []models.CongViec, heading, emptyMsg 
 	type photo struct {
 		path    string
 		thietBi string
+		caption string
 	}
 	var photos []photo
 	for _, c := range rows {
@@ -686,7 +687,7 @@ func (b *builder) sectionImagesTitled(rows []models.CongViec, heading, emptyMsg 
 			if _, err := os.Stat(full); err != nil {
 				continue
 			}
-			photos = append(photos, photo{path: full, thietBi: c.ThietBi})
+			photos = append(photos, photo{path: full, thietBi: c.ThietBi, caption: strings.TrimSpace(a.MoTa)})
 		}
 	}
 	// Nếu mục 6 đã đi quá nửa trang, sang trang mới cho mục 7 đỡ bị vỡ
@@ -776,7 +777,23 @@ func (b *builder) sectionImagesTitled(rows []models.CongViec, heading, emptyMsg 
 				pdf.SetFont("Times", "", 9)
 				continue
 			}
-			iw, ih := colImg-6, rowH-6
+			// Mô tả (if any) goes in bold ABOVE the photo, inside the same
+			// cell; the photo shrinks to make room (max 2 lines).
+			capH := 0.0
+			var capLines []string
+			if p.caption != "" {
+				pdf.SetFont("Times", "B", 9)
+				capLines = wrapText(pdf, p.caption, colImg-4-2*pdf.GetCellMargin())
+				if len(capLines) > 2 {
+					capLines = capLines[:2]
+					capLines[1] = strings.TrimRight(capLines[1], " .,;") + "…"
+				}
+				capH = float64(len(capLines))*4 + 1
+				pdf.SetXY(x+colTT+colThiet+2, py+1.5)
+				pdf.MultiCell(colImg-4, 4, strings.Join(capLines, "\n"), "", "C", false)
+				pdf.SetFont("Times", "", 9)
+			}
+			iw, ih := colImg-6, rowH-6-capH
 			if info := pdf.RegisterImageOptionsReader(p.path, fpdf.ImageOptions{ImageType: imgType}, bytes.NewReader(data)); info != nil {
 				if w0, h0 := info.Extent(); w0 > 0 && h0 > 0 {
 					scale := iw / w0
@@ -787,7 +804,7 @@ func (b *builder) sectionImagesTitled(rows []models.CongViec, heading, emptyMsg 
 				}
 			}
 			imgX := x + colTT + colThiet + (colImg-iw)/2
-			imgY := py + (rowH-ih)/2
+			imgY := py + capH + 1.5 + (rowH-capH-1.5-ih)/2
 			pdf.ImageOptions(p.path, imgX, imgY, iw, ih, false, fpdf.ImageOptions{ImageType: imgType}, 0, "")
 		}
 

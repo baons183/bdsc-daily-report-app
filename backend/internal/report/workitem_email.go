@@ -136,8 +136,10 @@ func RenderWorkItemEmailHTML(c models.CongViec, reportDate time.Time, uploadsDir
 		}
 		fmt.Fprintf(&b, `<tr><td>%s</td></tr></table>`, htmlText(value))
 	}
-	textSection("3. CÔNG VIỆC ĐÃ THỰC HIỆN", c.HomNay, "(Không có dữ liệu)")
-	textSection("4. CÔNG VIỆC TIẾP THEO", c.NgayMai, "(Không có dữ liệu)")
+	emailHeading(&b, "3. CÔNG VIỆC ĐÃ THỰC HIỆN")
+	emailTaskSection(&b, c.Done, c.HomNay, true, "(Không có dữ liệu)")
+	emailHeading(&b, "4. CÔNG VIỆC TIẾP THEO")
+	emailTaskSection(&b, c.Next, c.NgayMai, false, "(Không có dữ liệu)")
 	textSection("5. VẤN ĐỀ KỸ THUẬT / LƯU Ý", c.LuuY, "Không có.")
 	textSection("6. ĐỀ XUẤT", c.DeXuat, "Không có đề xuất.")
 
@@ -157,8 +159,12 @@ func RenderWorkItemEmailHTML(c models.CongViec, reportDate time.Time, uploadsDir
 		if imgType == "PNG" {
 			mime = "image/png"
 		}
-		fmt.Fprintf(&b, `<img src="data:%s;base64,%s" style="max-width:350px;max-height:260px;margin:0 8px 8px 0;border:1px solid #ccc;">`,
-			mime, base64.StdEncoding.EncodeToString(imgData))
+		caption := ""
+		if m := strings.TrimSpace(a.MoTa); m != "" {
+			caption = `<div style="font-weight:bold;margin-bottom:4px;max-width:350px;">` + htmlText(m) + `</div>`
+		}
+		fmt.Fprintf(&b, `<div style="display:inline-block;vertical-align:top;margin:0 8px 10px 0;">%s<img src="data:%s;base64,%s" style="max-width:350px;max-height:260px;border:1px solid #ccc;"></div>`,
+			caption, mime, base64.StdEncoding.EncodeToString(imgData))
 		shown++
 	}
 	if shown == 0 {

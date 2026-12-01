@@ -58,6 +58,8 @@ type Attachment struct {
 	FileName    string `json:"fileName"`
 	FilePath    string `json:"filePath"`
 	ContentType string `json:"contentType"`
+	// MoTa: optional photo caption, printed under the photo in PDF/email.
+	MoTa string `json:"moTa"`
 }
 
 type CongViec struct {
@@ -87,6 +89,31 @@ type CongViec struct {
 	// thiết bị already summed up (giờ công / giờ máy), one line per đơn vị
 	// or equipment.
 	ResourceSummary string `json:"resourceSummary,omitempty"`
+	// Done / Next: "Công việc đã thực hiện" / "Công việc tiếp theo" entered
+	// as sub-tasks grouped by equipment tag (dbo.CongViec.DoneJson /
+	// NextJson; never nil once fetched). HomNay / NgayMai stay as the free
+	// "Ghi chú thêm" under each table (and hold all of it on older rows).
+	Done []TaskGroup `json:"done"`
+	Next []TaskGroup `json:"next"`
+	// DoneText / NextText: Done/Next + HomNay/NgayMai as plain lines — what
+	// the daily/weekly report tables and list views print (filled on fetch).
+	DoneText string `json:"doneText"`
+	NextText string `json:"nextText"`
+}
+
+// TaskGroup is one equipment tag (e.g. "P-1519B"; may be blank) and its
+// sub-tasks.
+type TaskGroup struct {
+	Nhom  string     `json:"nhom"`
+	Items []TaskItem `json:"items"`
+}
+
+// TaskItem is one sub-task: hours spent (or planned, for Next) and — Done
+// only — % complete (nil = not given).
+type TaskItem struct {
+	NoiDung  string   `json:"noiDung"`
+	SoGio    *float64 `json:"soGio"`
+	PhanTram *float64 `json:"phanTram,omitempty"`
 }
 
 // ManpowerItem is one group of people from the same đơn vị who all worked

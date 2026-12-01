@@ -94,7 +94,7 @@ func fetchCongViecWhere(ctx context.Context, db *sql.DB, where string, args ...i
 	rows, err := db.QueryContext(ctx, `
 SELECT Id, TT, ThietBi, ISNULL(DM,''), ISNULL(NoiDung,''), ISNULL(KeHoach,''), TienDo,
        ISNULL(HomNay,''), ISNULL(NgayMai,''), ISNULL(DeXuat,''), ISNULL(LuuY,''), NgayBaoCao, ISNULL(CreatedBy,''), TrangThai,
-       ISNULL(ManpowerJson,''), ISNULL(EquipmentJson,'')
+       ISNULL(ManpowerJson,''), ISNULL(EquipmentJson,''), ISNULL(DoneJson,''), ISNULL(NextJson,'')
 FROM dbo.CongViec WHERE `+where+` ORDER BY Id DESC`, args...)
 	if err != nil {
 		return nil, err
@@ -103,27 +103,30 @@ FROM dbo.CongViec WHERE `+where+` ORDER BY Id DESC`, args...)
 	out := []models.CongViec{}
 	for rows.Next() {
 		var c models.CongViec
-		var manpowerJSON, equipmentJSON string
+		var manpowerJSON, equipmentJSON, doneJSON, nextJSON string
 		if err := rows.Scan(&c.Id, &c.TT, &c.ThietBi, &c.DM, &c.NoiDung, &c.KeHoach, &c.TienDo,
 			&c.HomNay, &c.NgayMai, &c.DeXuat, &c.LuuY, &c.NgayBaoCao, &c.CreatedBy, &c.TrangThai,
-			&manpowerJSON, &equipmentJSON); err != nil {
+			&manpowerJSON, &equipmentJSON, &doneJSON, &nextJSON); err != nil {
 			return nil, err
 		}
 		c.Manpower = DecodeManpower(manpowerJSON)
 		c.Equipment = DecodeEquipment(equipmentJSON)
+		c.Done = DecodeTasks(doneJSON)
+		c.Next = DecodeTasks(nextJSON)
+		FillTaskTexts(&c)
 		out = append(out, c)
 	}
 	for i := range out {
 		out[i].TT = i + 1
 	}
 	for i := range out {
-		aRows, err := db.QueryContext(ctx, `SELECT Id, CongViecId, FileName, FilePath, ISNULL(ContentType,'') FROM dbo.CongViecAttachments WHERE CongViecId = ?`, out[i].Id)
+		aRows, err := db.QueryContext(ctx, `SELECT Id, CongViecId, FileName, FilePath, ISNULL(ContentType,''), ISNULL(MoTa,'') FROM dbo.CongViecAttachments WHERE CongViecId = ? ORDER BY Id`, out[i].Id)
 		if err != nil {
 			continue
 		}
 		for aRows.Next() {
 			var a models.Attachment
-			if err := aRows.Scan(&a.Id, &a.CongViecId, &a.FileName, &a.FilePath, &a.ContentType); err == nil {
+			if err := aRows.Scan(&a.Id, &a.CongViecId, &a.FileName, &a.FilePath, &a.ContentType, &a.MoTa); err == nil {
 				out[i].Attachments = append(out[i].Attachments, a)
 			}
 		}
