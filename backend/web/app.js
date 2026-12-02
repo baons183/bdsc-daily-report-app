@@ -851,11 +851,12 @@ function editCongViec(id) {
   setCongViecResources(r.manpower, r.equipment);
   setTaskGroups("done", r.done || []);
   setTaskGroups("next", r.next || []);
+  clearNewPhotoCaptions(); // ảnh đang chờ của dòng khác/dòng mới không mang sang
   renderCongViecEditPhotos(id);
 }
 // Ảnh hiện có của dòng đang sửa, mỗi ảnh có nút ✕ xoá ngay (gọi API luôn,
 // không đợi bấm Cập nhật). Ảnh chọn thêm ở ô Hình ảnh vẫn được thêm vào khi
-// bấm Cập nhật.
+// bấm Cập nhật (ảnh đã lưu không bao giờ bị thay - chỉ thêm vào).
 function renderCongViecEditPhotos(id) {
   const box = document.getElementById("congviec-edit-photos");
   const r = ROWS_CACHE.congviec[id];
@@ -883,20 +884,47 @@ async function saveCongViecPhotoCaption(id, attId, input) {
     input.disabled = false;
   }
 }
-// Ảnh vừa chọn (chưa upload): hiện thumbnail + ô mô tả cho từng ảnh, gửi
-// kèm theo đúng thứ tự file khi bấm Thêm dòng / Cập nhật.
+// Ảnh vừa chọn (chưa upload). Ô chọn file của trình duyệt chỉ giữ lần chọn
+// gần nhất, nên app tự giữ danh sách: mỗi lần "Choose Files" là CỘNG THÊM
+// (bỏ qua ảnh trùng tên + dung lượng), mỗi ảnh có ô mô tả + nút ✕ bỏ riêng
+// ảnh đó; gửi cả danh sách khi bấm Thêm / Cập nhật.
+let CV_NEW_PHOTOS = []; // [{file, url, moTa}]
 function renderNewPhotoCaptions(input) {
+  syncNewPhotoCaptions();
+  for (const f of [...(input.files || [])]) {
+    if (CV_NEW_PHOTOS.some(p => p.file.name === f.name && p.file.size === f.size)) continue;
+    CV_NEW_PHOTOS.push({ file: f, url: URL.createObjectURL(f), moTa: "" });
+  }
+  input.value = ""; // để lần chọn sau (kể cả chọn lại đúng ảnh vừa bỏ) vẫn kích hoạt onchange
+  drawNewPhotos();
+}
+// Lưu mô tả đang gõ vào danh sách trước khi vẽ lại.
+function syncNewPhotoCaptions() {
+  document.querySelectorAll("#cv-new-photos .new-cap").forEach(i => {
+    const p = CV_NEW_PHOTOS[+i.dataset.i];
+    if (p) p.moTa = i.value;
+  });
+}
+function drawNewPhotos() {
   const box = document.getElementById("cv-new-photos");
-  box.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));
-  const files = [...(input.files || [])];
-  box.hidden = files.length === 0;
-  box.innerHTML = files.map((f, i) =>
-    `<span class="photo-cap"><img src="${URL.createObjectURL(f)}" title="${esc(f.name)}"><input class="new-cap" data-i="${i}" placeholder="Mô tả ảnh (không bắt buộc)" maxlength="500"></span>`).join("");
+  box.hidden = CV_NEW_PHOTOS.length === 0;
+  box.innerHTML = CV_NEW_PHOTOS.length === 0 ? "" :
+    `<div style="margin-bottom:4px">Ảnh sẽ thêm khi bấm lưu (${CV_NEW_PHOTOS.length}) — bấm Choose Files để chọn thêm, ✕ để bỏ ảnh:</div>` +
+    CV_NEW_PHOTOS.map((p, i) =>
+      `<span class="photo-cap"><span class="new-photo-wrap"><img src="${p.url}" title="${esc(p.file.name)}"><button type="button" title="Bỏ ảnh này" onclick="removeNewPhoto(${i})">✕</button></span><input class="new-cap" data-i="${i}" placeholder="Mô tả ảnh (không bắt buộc)" maxlength="500" value="${esc(p.moTa)}"></span>`).join("");
+}
+function removeNewPhoto(i) {
+  syncNewPhotoCaptions();
+  const [p] = CV_NEW_PHOTOS.splice(i, 1);
+  if (p) URL.revokeObjectURL(p.url);
+  drawNewPhotos();
 }
 function clearNewPhotoCaptions() {
-  const box = document.getElementById("cv-new-photos");
-  box.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));
-  box.innerHTML = ""; box.hidden = true;
+  CV_NEW_PHOTOS.forEach(p => URL.revokeObjectURL(p.url));
+  CV_NEW_PHOTOS = [];
+  const input = document.querySelector('#form-congviec input[name="photos"]');
+  if (input) input.value = "";
+  drawNewPhotos();
 }
 
 // ---- Việc con: "Công việc đã thực hiện" / "tiếp theo" theo nhóm thiết bị ----
@@ -998,7 +1026,10 @@ document.getElementById("form-congviec").addEventListener("submit", async e => {
   fd.set("equipment", JSON.stringify(res.equipment));
   fd.set("done", JSON.stringify(done));
   fd.set("next", JSON.stringify(next));
-  fd.set("photoCaptions", JSON.stringify([...document.querySelectorAll("#cv-new-photos .new-cap")].map(i => i.value.trim())));
+  syncNewPhotoCaptions();
+  fd.delete("photos");
+  CV_NEW_PHOTOS.forEach(p => fd.append("photos", p.file, p.file.name));
+  fd.set("photoCaptions", JSON.stringify(CV_NEW_PHOTOS.map(p => p.moTa.trim())));
   const editId = form.dataset.editId;
   try {
     if (editId) {

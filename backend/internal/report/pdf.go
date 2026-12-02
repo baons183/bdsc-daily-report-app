@@ -752,80 +752,88 @@ func (b *builder) sectionImagesTitled(rows []models.CongViec, heading, emptyMsg 
 		pdf.CellFormat(colImg, 7, "Hình ảnh", "1", 1, "C", true, 0, "")
 		pdf.SetFont("Times", "", 9)
 	}
-	// Dùng chiều cao của cả nhóm ảnh đầu tiên (không phải chỉ 1 hàng) để
-	// quyết định có cần sang trang trước khi vẽ header hay không — tránh vẽ
-	// header xong rồi mới phát hiện cả nhóm không đủ chỗ, để lại header mồ
-	// côi + khoảng trắng như cũ.
-	firstGroupH := rowH
-	if len(groups) > 0 {
-		firstGroupH = float64(len(groups[0].photos)) * rowH
-	}
-	if pdf.GetY()+7+firstGroupH > pageBottom {
+	// Chỉ cần đủ chỗ cho header + 1 hàng ảnh là vẽ được ở trang hiện tại.
+	// Một nhóm (cùng Thiết bị) nhiều ảnh được chia qua nhiều trang — mỗi
+	// đoạn lặp lại TT + Nội dung — thay vì đòi cả nhóm vừa 1 trang: báo cáo
+	// riêng 1 công việc có mọi ảnh cùng 1 thiết bị, 5+ ảnh đã cao hơn cả
+	// trang, từng để lại trang chỉ có header rồi trống.
+	if pdf.GetY()+7+rowH > pageBottom {
 		pdf.AddPage()
 	}
 	drawHeader()
 
 	for gi, g := range groups {
-		groupH := float64(len(g.photos)) * rowH
-		if pdf.GetY()+groupH > pageBottom {
-			pdf.AddPage()
-			drawHeader()
-		}
-		x, y := pdf.GetX(), pdf.GetY()
-
-		pdf.Rect(x, y, colTT, groupH, "D")
-		pdf.Rect(x+colTT, y, colThiet, groupH, "D")
-		pdf.SetXY(x, y+groupH/2-2.5)
-		pdf.CellFormat(colTT, 5, strconv.Itoa(gi+1), "", 0, "C", false, 0, "")
-		thietBiLines := pdf.SplitLines([]byte(g.thietBi), colThiet-3)
-		thietBiH := float64(len(thietBiLines)) * 5.0
-		pdf.SetXY(x+colTT+1.5, y+(groupH-thietBiH)/2)
-		pdf.MultiCell(colThiet-3, 5, g.thietBi, "", "L", false)
-
-		for pi, p := range g.photos {
-			py := y + float64(pi)*rowH
-			pdf.Rect(x+colTT+colThiet, py, colImg, rowH, "D")
-
-			imgType, data, prepErr := preparePDFImage(p.path)
-			if prepErr != nil {
-				pdf.SetXY(x+colTT+colThiet, py+rowH/2-2.5)
-				pdf.SetFont("Times", "I", 9)
-				pdf.CellFormat(colImg, 5, "(Không hiển thị được ảnh này)", "", 0, "C", false, 0, "")
-				pdf.SetFont("Times", "", 9)
-				continue
+		for start := 0; start < len(g.photos); {
+			if pdf.GetY()+rowH > pageBottom {
+				pdf.AddPage()
+				drawHeader()
 			}
-			// Mô tả (if any) goes in bold ABOVE the photo, inside the same
-			// cell; the photo shrinks to make room (max 2 lines).
-			capH := 0.0
-			var capLines []string
-			if p.caption != "" {
-				pdf.SetFont("Times", "B", 9)
-				capLines = wrapText(pdf, p.caption, colImg-4-2*pdf.GetCellMargin())
-				if len(capLines) > 2 {
-					capLines = capLines[:2]
-					capLines[1] = strings.TrimRight(capLines[1], " .,;") + "…"
+			x, y := pdf.GetX(), pdf.GetY()
+			n := int((pageBottom - y) / rowH)
+			if n < 1 {
+				n = 1
+			}
+			if n > len(g.photos)-start {
+				n = len(g.photos) - start
+			}
+			seg := g.photos[start : start+n]
+			start += n
+			groupH := float64(n) * rowH
+
+			pdf.Rect(x, y, colTT, groupH, "D")
+			pdf.Rect(x+colTT, y, colThiet, groupH, "D")
+			pdf.SetXY(x, y+groupH/2-2.5)
+			pdf.CellFormat(colTT, 5, strconv.Itoa(gi+1), "", 0, "C", false, 0, "")
+			thietBiLines := pdf.SplitLines([]byte(g.thietBi), colThiet-3)
+			thietBiH := float64(len(thietBiLines)) * 5.0
+			pdf.SetXY(x+colTT+1.5, y+(groupH-thietBiH)/2)
+			pdf.MultiCell(colThiet-3, 5, g.thietBi, "", "L", false)
+
+			for pi, p := range seg {
+				py := y + float64(pi)*rowH
+				pdf.Rect(x+colTT+colThiet, py, colImg, rowH, "D")
+
+				imgType, data, prepErr := preparePDFImage(p.path)
+				if prepErr != nil {
+					pdf.SetXY(x+colTT+colThiet, py+rowH/2-2.5)
+					pdf.SetFont("Times", "I", 9)
+					pdf.CellFormat(colImg, 5, "(Không hiển thị được ảnh này)", "", 0, "C", false, 0, "")
+					pdf.SetFont("Times", "", 9)
+					continue
 				}
-				capH = float64(len(capLines))*4 + 1
-				pdf.SetXY(x+colTT+colThiet+2, py+1.5)
-				pdf.MultiCell(colImg-4, 4, strings.Join(capLines, "\n"), "", "C", false)
-				pdf.SetFont("Times", "", 9)
-			}
-			iw, ih := colImg-6, rowH-6-capH
-			if info := pdf.RegisterImageOptionsReader(p.path, fpdf.ImageOptions{ImageType: imgType}, bytes.NewReader(data)); info != nil {
-				if w0, h0 := info.Extent(); w0 > 0 && h0 > 0 {
-					scale := iw / w0
-					if ih/h0 < scale {
-						scale = ih / h0
+				// Mô tả (if any) goes in bold ABOVE the photo, inside the same
+				// cell; the photo shrinks to make room (max 2 lines).
+				capH := 0.0
+				var capLines []string
+				if p.caption != "" {
+					pdf.SetFont("Times", "B", 9)
+					capLines = wrapText(pdf, p.caption, colImg-4-2*pdf.GetCellMargin())
+					if len(capLines) > 2 {
+						capLines = capLines[:2]
+						capLines[1] = strings.TrimRight(capLines[1], " .,;") + "…"
 					}
-					iw, ih = w0*scale, h0*scale
+					capH = float64(len(capLines))*4 + 1
+					pdf.SetXY(x+colTT+colThiet+2, py+1.5)
+					pdf.MultiCell(colImg-4, 4, strings.Join(capLines, "\n"), "", "C", false)
+					pdf.SetFont("Times", "", 9)
 				}
+				iw, ih := colImg-6, rowH-6-capH
+				if info := pdf.RegisterImageOptionsReader(p.path, fpdf.ImageOptions{ImageType: imgType}, bytes.NewReader(data)); info != nil {
+					if w0, h0 := info.Extent(); w0 > 0 && h0 > 0 {
+						scale := iw / w0
+						if ih/h0 < scale {
+							scale = ih / h0
+						}
+						iw, ih = w0*scale, h0*scale
+					}
+				}
+				imgX := x + colTT + colThiet + (colImg-iw)/2
+				imgY := py + capH + 1.5 + (rowH-capH-1.5-ih)/2
+				pdf.ImageOptions(p.path, imgX, imgY, iw, ih, false, fpdf.ImageOptions{ImageType: imgType}, 0, "")
 			}
-			imgX := x + colTT + colThiet + (colImg-iw)/2
-			imgY := py + capH + 1.5 + (rowH-capH-1.5-ih)/2
-			pdf.ImageOptions(p.path, imgX, imgY, iw, ih, false, fpdf.ImageOptions{ImageType: imgType}, 0, "")
-		}
 
-		pdf.SetXY(x, y+groupH)
+			pdf.SetXY(x, y+groupH)
+		}
 	}
 	pdf.Ln(2)
 }
