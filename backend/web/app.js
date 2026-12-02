@@ -179,13 +179,13 @@ const TAB_DEFS = [
   { id: "cbm", label: "Giám sát trực tuyến", role: "GiamSat" },
   { id: "rsm", label: "Reliability", role: ["GiamSat", "Moderator"] },
   { id: "thongke", label: "Báo cáo ngày", role: null },
-  { id: "weekly", label: "Báo cáo tuần", role: null },
+  { id: "weekly", label: "Báo cáo theo kỳ", role: null },
   { id: "admin", label: "Quản trị", role: "Admin" },
 ];
 
 // Tài khoản tự đăng ký chỉ có duy nhất role "Viewer" - chỉ được xem 2 tab
 // nay, du cac tab khac co role: null (nghia la "ai dang nhap cung xem
-// duoc", vd Bao cao ngay/Bao cao tuan) vi Viewer thi khong duoc tinh la
+// duoc", vd Bao cao ngay/Bao cao theo ky) vi Viewer thi khong duoc tinh la
 // "ai cung xem duoc" nhu cac role thao tac khac.
 const VIEWER_ONLY_TABS = ["thongke", "weekly"];
 function isViewerOnly() {
@@ -1280,7 +1280,7 @@ async function loadThongKe() {
   content.innerHTML = renderReportView(data);
 }
 
-// ---- Báo cáo tuần (Sự cố + 2 phần Giám sát, khoảng ngày tự chọn) ----
+// ---- Báo cáo theo kỳ (Sự cố + 2 phần Giám sát, khoảng ngày tự chọn) ----
 async function initWeeklyReport() {
   const startInput = document.getElementById("weekly-start");
   const endInput = document.getElementById("weekly-end");
